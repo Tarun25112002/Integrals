@@ -4,9 +4,12 @@
 //   2. If no captions exist, fall back to Gemini's video understanding by
 //      passing the YouTube URL directly (free tier supports public videos).
 
-import { Innertube } from "youtubei.js";
+import { Innertube, Log } from "youtubei.js";
 import { generateText } from "./modelChain.js";
 import { withBackoff } from "./rateLimiter.js";
+
+// youtubei.js logs verbose parser warnings for unrelated page components
+Log.setLevel(Log.Level.ERROR);
 
 let innertubePromise = null;
 const getInnertube = () => {
@@ -42,26 +45,73 @@ export const extractYouTubeId = (url) => {
   return null;
 };
 
-// Fetch the caption track. Returns { segments, text, source } or throws.
-const fetchCaptions = async (videoId) => {
-  const yt = await getInnertube();
-  const info = await yt.getInfo(videoId);
-  const transcriptInfo = await info.getTranscript();
-  const segments =
-    transcriptInfo?.transcript?.content?.body?.initial_segments || [];
-  const parsed = segments
-    .map((segment) => ({
-      text: String(segment?.snippet?.text || "").replace(/\s+/g, " ").trim(),
-      startMs: Number(segment?.start_ms) || 0,
-      endMs: Number(segment?.end_ms) || 0,
-    }))
-    .filter((s) => s.text);
+const toResult = (parsed) => {
   if (!parsed.length) throw new Error("No caption segments found");
   return {
     segments: parsed,
     text: parsed.map((s) => s.text).join(" "),
     source: "youtube-captions",
   };
+};
+
+// Tier 1: YouTube's transcript panel API.
+const fetchViaTranscriptApi = async (info) => {
+  const transcriptInfo = await info.getTranscript();
+  const segments =
+    transcriptInfo?.transcript?.content?.body?.initial_segments || [];
+  return toResult(
+    segments
+      .map((segment) => ({
+        text: String(segment?.snippet?.text || "").replace(/\s+/g, " ").trim(),
+        startMs: Number(segment?.start_ms) || 0,
+        endMs: Number(segment?.end_ms) || 0,
+      }))
+      .filter((s) => s.text)
+  );
+};
+
+// Tier 2: the caption track's timedtext URL (json3 format).
+const fetchViaTimedText = async (info) => {
+  const tracks = info.captions?.caption_tracks || [];
+  if (!tracks.length) throw new Error("Video has no caption tracks");
+  const track =
+    tracks.find((t) => String(t.language_code).startsWith("en")) || tracks[0];
+  const res = await fetch(`${track.base_url}&fmt=json3`);
+  const body = await res.text();
+  if (!res.ok || !body) {
+    throw new Error(`timedtext returned ${res.status} (${body.length} bytes)`);
+  }
+  const data = JSON.parse(body);
+  return toResult(
+    (data.events || [])
+      .filter((e) => Array.isArray(e.segs))
+      .map((e) => ({
+        text: e.segs
+          .map((s) => s.utf8 || "")
+          .join("")
+          .replace(/\s+/g, " ")
+          .trim(),
+        startMs: Number(e.tStartMs) || 0,
+        endMs: (Number(e.tStartMs) || 0) + (Number(e.dDurationMs) || 0),
+      }))
+      .filter((s) => s.text)
+  );
+};
+
+// Fetch the caption track. Returns { segments, text, source } or throws.
+// YouTube blocks different endpoints for different networks/clients, so we
+// try the transcript API first and raw timedtext second.
+const fetchCaptions = async (videoId) => {
+  const yt = await getInnertube();
+  const info = await yt.getInfo(videoId);
+  try {
+    return await fetchViaTranscriptApi(info);
+  } catch (error) {
+    console.warn(
+      `[rag] transcript API failed for ${videoId} (${error.message}); trying timedtext`
+    );
+    return fetchViaTimedText(info);
+  }
 };
 
 // Fall back to Gemini transcribing the video from its URL.

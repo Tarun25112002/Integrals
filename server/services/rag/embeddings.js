@@ -1,14 +1,16 @@
-// Gemini embeddings with batching, throttling and backoff.
-// Free tier is generous for embeddings, but we still keep a limiter so bulk
-// ingestion cannot burst past the RPM cap.
+// Gemini embeddings with throttling and backoff.
+// Current embedding models (gemini-embedding-001 / gemini-embedding-2) only
+// support single embedContent calls, so ingestion embeds chunk-by-chunk behind
+// a rate limiter to stay inside free-tier RPM caps.
 
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { getLimiter, withBackoff, isRateLimitError, isTransientError } from "./rateLimiter.js";
 
 const EMBEDDING_MODEL =
-  process.env.GEMINI_EMBEDDING_MODEL || "text-embedding-004";
+  process.env.GEMINI_EMBEDDING_MODEL || "gemini-embedding-001";
 const EMBED_RPM = Number(process.env.RAG_EMBED_RPM) || 60;
-const BATCH_SIZE = 100; // batchEmbedContents maximum
+// 768 keeps stored vectors small; gemini-embedding-001 supports 128-3072.
+const EMBED_DIMENSIONS = Number(process.env.RAG_EMBED_DIMENSIONS) || 768;
 const MAX_CHARS = 6000; // stay under the embedding model's token limit
 
 let genAI = null;
@@ -32,29 +34,40 @@ const retryOpts = (label) => ({
   label,
 });
 
+// Truncated (Matryoshka) embeddings are not unit-normalized; normalize so
+// dot-product and cosine backends both behave.
+const normalize = (values) => {
+  let norm = 0;
+  for (const v of values) norm += v * v;
+  norm = Math.sqrt(norm);
+  if (!norm) return values;
+  return values.map((v) => v / norm);
+};
+
+const embedOne = async (model, text, taskType, label) => {
+  await limiter().acquire();
+  const result = await withBackoff(
+    () =>
+      model.embedContent({
+        content: { parts: [{ text: String(text).slice(0, MAX_CHARS) }] },
+        taskType,
+        outputDimensionality: EMBED_DIMENSIONS,
+      }),
+    retryOpts(label)
+  );
+  return normalize(result.embedding.values);
+};
+
 // Embed an array of document texts. Returns an array of vectors (same order).
 export const embedTexts = async (texts, { taskType = "RETRIEVAL_DOCUMENT" } = {}) => {
   const model = getModel();
   if (!model) throw new Error("Embeddings unavailable: GEMINI_API_KEY not set");
 
   const vectors = [];
-  for (let i = 0; i < texts.length; i += BATCH_SIZE) {
-    const batch = texts.slice(i, i + BATCH_SIZE);
-    await limiter().acquire();
-    const result = await withBackoff(
-      () =>
-        model.batchEmbedContents({
-          requests: batch.map((text) => ({
-            model: `models/${EMBEDDING_MODEL}`,
-            content: { parts: [{ text: String(text).slice(0, MAX_CHARS) }] },
-            taskType,
-          })),
-        }),
-      retryOpts(`embed batch ${i / BATCH_SIZE + 1}`)
+  for (let i = 0; i < texts.length; i++) {
+    vectors.push(
+      await embedOne(model, texts[i], taskType, `embed chunk ${i + 1}/${texts.length}`)
     );
-    for (const embedding of result.embeddings) {
-      vectors.push(embedding.values);
-    }
   }
   return vectors;
 };
@@ -63,14 +76,5 @@ export const embedTexts = async (texts, { taskType = "RETRIEVAL_DOCUMENT" } = {}
 export const embedQuery = async (text) => {
   const model = getModel();
   if (!model) throw new Error("Embeddings unavailable: GEMINI_API_KEY not set");
-  await limiter().acquire();
-  const result = await withBackoff(
-    () =>
-      model.embedContent({
-        content: { parts: [{ text: String(text).slice(0, MAX_CHARS) }] },
-        taskType: "RETRIEVAL_QUERY",
-      }),
-    retryOpts("embed query")
-  );
-  return result.embedding.values;
+  return embedOne(model, text, "RETRIEVAL_QUERY", "embed query");
 };
