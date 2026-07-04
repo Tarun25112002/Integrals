@@ -18,6 +18,7 @@ const courseProgressSchema = new mongoose.Schema(
   },
   {
     minimize: false,
+    timestamps: true,
   },
 );
 

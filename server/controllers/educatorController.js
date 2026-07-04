@@ -1,30 +1,7 @@
-import { clerkClient } from "@clerk/express";
 import Course from "../models/Course.js";
 import cloudinary from "../configs/cloudinary.js";
 import Purchase from "../models/Purchase.js";
 import User from "../models/User.js";
-
-export const updateRoleToEducator = async (req, res) => {
-  try {
-    const userId = req.auth?.()?.userId;
-    if (!userId) {
-      return res.json({ success: false, message: "Please sign in first" });
-    }
-    await clerkClient.users.updateUserMetadata(userId, {
-      publicMetadata: { role: "educator" },
-    });
-    res.json({
-      success: true,
-      message: "Role updated to educator successfully",
-    });
-  } catch (error) {
-    res.json({
-      success: false,
-      message: "Error updating role",
-      error: error.message,
-    });
-  }
-};
 
 export const addCourse = async (req, res) => {
   try {
@@ -32,35 +9,53 @@ export const addCourse = async (req, res) => {
     const imageFile = req.file;
     const educatorId = req.auth().userId;
 
-    console.log(
-      "File received:",
-      imageFile ? imageFile.originalname : "No file",
-    );
-
     if (!imageFile) {
       return res.json({ success: false, message: "Thumbnail Not Attached" });
     }
 
-    const parsedCourseData = JSON.parse(courseData);
-    parsedCourseData.educator = educatorId;
+    let parsedCourseData;
+    try {
+      parsedCourseData = JSON.parse(courseData);
+    } catch {
+      return res.status(400).json({ success: false, message: "Invalid course data" });
+    }
 
-    // Upload image to Cloudinary
-    console.log("Uploading to Cloudinary...");
-    console.log("Cloudinary config check:", {
-      hasApiKey: !!process.env.CLOUDINARY_API_KEY,
-      hasApiSecret: !!process.env.CLOUDINARY_API_SECRET,
-      hasCloudName: !!process.env.CLOUDINARY_NAME,
-    });
+    // Only accept whitelisted fields; ownership comes from the token
+    const price = Number(parsedCourseData.coursePrice);
+    const discount = Math.min(Math.max(Number(parsedCourseData.discount) || 0, 0), 100);
+    if (
+      typeof parsedCourseData.courseTitle !== "string" ||
+      !parsedCourseData.courseTitle.trim() ||
+      typeof parsedCourseData.courseDescription !== "string" ||
+      !parsedCourseData.courseDescription.trim() ||
+      isNaN(price) ||
+      price < 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Course title, description and a valid price are required",
+      });
+    }
 
     const imageUpload = await cloudinary.uploader.upload(imageFile.path, {
       folder: "course-thumbnails",
     });
 
-    console.log("Upload successful:", imageUpload.secure_url);
-
-    // Create course with thumbnail URL
-    parsedCourseData.courseThumbnail = imageUpload.secure_url;
-    const newCourse = await Course.create(parsedCourseData);
+    const newCourse = await Course.create({
+      courseTitle: parsedCourseData.courseTitle.trim(),
+      courseDescription: parsedCourseData.courseDescription,
+      coursePrice: price,
+      discount,
+      courseContent: Array.isArray(parsedCourseData.courseContent)
+        ? parsedCourseData.courseContent
+        : [],
+      isPublished:
+        parsedCourseData.isPublished !== undefined
+          ? Boolean(parsedCourseData.isPublished)
+          : true,
+      educator: educatorId,
+      courseThumbnail: imageUpload.secure_url,
+    });
 
     res.json({
       success: true,
@@ -69,7 +64,7 @@ export const addCourse = async (req, res) => {
     });
   } catch (error) {
     console.error("Error adding course:", error);
-    res.json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: "Failed to add course" });
   }
 };
 

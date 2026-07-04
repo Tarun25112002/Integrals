@@ -2,7 +2,7 @@ import { useState, useContext, useEffect, useCallback } from "react";
 import axios from "axios";
 import { toast } from "react-toastify";
 import { AppContext } from "../../context/AppContext";
-import { useAuth } from "@clerk/clerk-react";
+import { useAuth } from "../../context/AuthContext";
 
 const SOURCE_LABELS = {
   manual: "Manual",

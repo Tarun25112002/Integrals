@@ -8,7 +8,7 @@ import axios from "axios";
 import { AppContext } from "../../context/AppContext";
 import { toast } from "react-toastify";
 import Loading from "../../components/student/Loading";
-import { useAuth } from "@clerk/clerk-react";
+import { useAuth } from "../../context/AuthContext";
 
 const EditCourse = () => {
   const { backendUrl, getToken } = useContext(AppContext);

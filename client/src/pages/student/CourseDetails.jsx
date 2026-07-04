@@ -22,7 +22,7 @@ function CourseDetails() {
     calculateNoOfLectures,
     calculateCourseDuration,
     calculateChapterTime,
-    currency,
+    formatPrice,
     backendUrl,
     userData,
     getToken,
@@ -526,15 +526,16 @@ function CourseDetails() {
             <div className="text-center mb-6">
               <div className="flex items-center justify-center gap-2 mb-2">
                 <span className="text-3xl font-bold text-gray-900">
-                  $
-                  {(
+                  {formatPrice(
                     courseData.coursePrice -
-                    (courseData.discount * courseData.coursePrice) / 100
-                  ).toFixed(2)}
+                      (courseData.discount * courseData.coursePrice) / 100,
+                  )}
                 </span>
-                <span className="text-lg text-gray-500 line-through">
-                  ${courseData.coursePrice}
-                </span>
+                {courseData.discount > 0 && (
+                  <span className="text-lg text-gray-500 line-through">
+                    {formatPrice(courseData.coursePrice)}
+                  </span>
+                )}
               </div>
               <p className="text-sm text-gray-600">
                 One-time payment • Lifetime access

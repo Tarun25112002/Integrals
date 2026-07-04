@@ -4,7 +4,7 @@ import { AppContext } from "../../context/AppContext";
 import Loading from "../../components/student/Loading";
 import axios from "axios";
 import { toast } from "react-toastify";
-import { useAuth } from "@clerk/clerk-react";
+import { useAuth } from "../../context/AuthContext";
 
 const TranscriptionManager = lazy(() =>
   import("../../components/educator/TranscriptionManager")

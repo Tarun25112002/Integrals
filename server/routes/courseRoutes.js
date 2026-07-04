@@ -1,9 +1,22 @@
 import express from "express";
-import { getAllCourse, getCourseId } from "../controllers/courseController.js";
+import {
+  getAllCourse,
+  getCourseId,
+  getCourseReviews,
+  getTestimonials,
+} from "../controllers/courseController.js";
 
 const courseRouter = express.Router();
 
-courseRouter.get("/all", getAllCourse);
+// Public catalog can be cached briefly; course detail is user-specific
+const publicCache = (_req, res, next) => {
+  res.set("Cache-Control", "public, max-age=300");
+  next();
+};
+
+courseRouter.get("/all", publicCache, getAllCourse);
+courseRouter.get("/testimonials", publicCache, getTestimonials);
+courseRouter.get("/:id/reviews", getCourseReviews);
 courseRouter.get("/:id", getCourseId);
 
 export default courseRouter;

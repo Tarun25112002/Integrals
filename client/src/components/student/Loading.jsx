@@ -7,7 +7,7 @@ const Loading = () => {
   const { path } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { backendUrl } = useContext(AppContext);
+  const { backendUrl, fetchUserEnrolledCourses } = useContext(AppContext);
 
   useEffect(() => {
     if (!path) return;
@@ -19,7 +19,14 @@ const Loading = () => {
       axios
         .get(`${backendUrl}/api/user/verify-payment`, { params: { session_id: sessionId } })
         .catch(() => {})
-        .finally(() => {
+        .finally(async () => {
+          // Pull the freshly-bound enrollment into context before landing, so
+          // the purchased course shows up immediately without a manual refresh.
+          try {
+            await fetchUserEnrolledCourses();
+          } catch {
+            // non-fatal; the destination page also refetches on mount
+          }
           navigate(`/${path}`);
         });
     } else {

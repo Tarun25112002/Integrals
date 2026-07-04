@@ -4,7 +4,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize from "rehype-sanitize";
 import { AppContext } from "../../context/AppContext";
-import { useAuth } from "@clerk/clerk-react";
+import { useAuth } from "../../context/AuthContext";
 
 const FILE_ICONS = { pdf: "📕", docx: "📘", doc: "📘", txt: "📄", md: "📝" };
 

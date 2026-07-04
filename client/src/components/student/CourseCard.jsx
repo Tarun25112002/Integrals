@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import Rating from "./Rating";
 
 const CourseCard = ({ course }) => {
-  const { currency, calculateRating } = useContext(AppContext);
+  const { formatPrice, calculateRating } = useContext(AppContext);
 
   if (!course) return null;
 
@@ -14,7 +14,7 @@ const CourseCard = ({ course }) => {
   const ratings = course.courseRatings || [];
   const discount = course.discount || 0;
   const price = course.coursePrice || 0;
-  const finalPrice = (price - (discount * price) / 100).toFixed(2);
+  const finalPrice = price - (discount * price) / 100;
   const educatorName = course.educator?.name || "Unknown Educator";
 
   return (
@@ -45,8 +45,7 @@ const CourseCard = ({ course }) => {
           </p>
         </div>
         <p className="text-lg font-bold text-blue-600">
-          {currency}
-          {finalPrice}
+          {formatPrice(finalPrice)}
         </p>
       </div>
     </Link>

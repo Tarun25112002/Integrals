@@ -1,5 +1,5 @@
 import { assets } from "../../assets/assets";
-import { UserButton, useUser, useClerk } from "@clerk/clerk-react";
+import { UserButton, useUser, useClerk } from "../../context/AuthContext";
 import { Link } from "react-router-dom";
 
 const Navbar = ({ toggleSidebar }) => {
@@ -14,7 +14,7 @@ const Navbar = ({ toggleSidebar }) => {
   };
 
   return (
-    <div className="flex justify-between items-center px-4 sm:px-6 lg:px-8 border-b border-gray-300 py-3 bg-cyan-100/70 sticky top-0 z-20">
+    <div className="flex justify-between items-center px-4 sm:px-6 lg:px-8 border-b border-gray-200 py-3 bg-white/85 backdrop-blur-lg sticky top-0 z-20">
       {/* Mobile Menu Button & Logo */}
       <div className="flex items-center gap-3">
         {toggleSidebar && (
