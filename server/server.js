@@ -9,6 +9,7 @@ import "./configs/cloudinary.js";
 import courseRouter from "./routes/courseRoutes.js";
 import userRouter from "./routes/userRoutes.js";
 import chatbotRouter from "./routes/chatbotRoutes.js";
+import ragRouter from "./routes/ragRoutes.js";
 
 const app = express();
 app.use(cors());
@@ -35,6 +36,7 @@ app.use("/api/educator", express.json(), educatorRouter);
 app.use("/api/course", express.json(), cacheMiddleware(300), courseRouter);
 app.use("/api/user", express.json(), userRouter);
 app.use("/api/chatbot", express.json(), chatbotRouter);
+app.use("/api/rag", express.json(), ragRouter);
 
 app.listen(PORT, () => {
   console.log(`Server running on ${PORT}`);

@@ -23,6 +23,17 @@ const transcriptionSchema = new mongoose.Schema(
       type: String,
       default: "en",
     },
+    // How this transcript was obtained
+    source: {
+      type: String,
+      enum: ["manual", "youtube-captions", "gemini-video"],
+      default: "manual",
+    },
+    // Number of chunks embedded into the vector store (0 = keyword-only)
+    embeddedChunkCount: {
+      type: Number,
+      default: 0,
+    },
     // Chunked content for better RAG retrieval (optional for future enhancement)
     chunks: [
       {
