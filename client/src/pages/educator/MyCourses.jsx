@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState, lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { AppContext } from "../../context/AppContext";
 import Loading from "../../components/student/Loading";
@@ -6,12 +6,21 @@ import axios from "axios";
 import { toast } from "react-toastify";
 import { useAuth } from "@clerk/clerk-react";
 
+const TranscriptionManager = lazy(() =>
+  import("../../components/educator/TranscriptionManager")
+);
+const DocumentManager = lazy(() =>
+  import("../../components/educator/DocumentManager")
+);
+
 const MyCourses = () => {
   const { currency, backendUrl, getToken } = useContext(AppContext);
   const { isLoaded, isSignedIn } = useAuth();
   const [courses, setCourses] = useState(null);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [courseToDelete, setCourseToDelete] = useState(null);
+  const [transcriptCourse, setTranscriptCourse] = useState(null);
+  const [materialsCourse, setMaterialsCourse] = useState(null);
 
   const fetchEducatorCourses = async () => {
     try {
@@ -264,6 +273,20 @@ const MyCourses = () => {
                         )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right">
+                        <button
+                          onClick={() => setTranscriptCourse(course)}
+                          className="text-purple-600 hover:text-purple-700 text-sm font-medium mr-3 cursor-pointer"
+                          title="Manage AI video transcripts"
+                        >
+                          Transcripts
+                        </button>
+                        <button
+                          onClick={() => setMaterialsCourse(course)}
+                          className="text-indigo-600 hover:text-indigo-700 text-sm font-medium mr-3 cursor-pointer"
+                          title="Upload PDFs/docs for AI Q&A"
+                        >
+                          Materials
+                        </button>
                         <Link
                           to={`/educator/edit-course/${course._id}`}
                           className="text-blue-600 hover:text-blue-700 text-sm font-medium mr-3 cursor-pointer"
@@ -324,6 +347,28 @@ const MyCourses = () => {
           </div>
         )}
       </div>
+
+      {/* AI Transcription Manager */}
+      {transcriptCourse && (
+        <Suspense fallback={null}>
+          <TranscriptionManager
+            courseId={transcriptCourse._id}
+            courseContent={transcriptCourse.courseContent}
+            onClose={() => setTranscriptCourse(null)}
+          />
+        </Suspense>
+      )}
+
+      {/* Course Materials (documents) Manager */}
+      {materialsCourse && (
+        <Suspense fallback={null}>
+          <DocumentManager
+            courseId={materialsCourse._id}
+            courseTitle={materialsCourse.courseTitle}
+            onClose={() => setMaterialsCourse(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
