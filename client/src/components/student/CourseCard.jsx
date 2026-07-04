@@ -21,7 +21,7 @@ const CourseCard = ({ course }) => {
     <Link
       to={`/course/${course._id}`}
       onClick={() => window.scrollTo(0, 0)}
-      className="bg-white rounded-xl shadow-md overflow-hidden hover:shadow-lg hover:bg-blue-50 transform hover:scale-105 transition-all duration-300"
+      className="bg-white dark:bg-gray-800 rounded-xl shadow-md overflow-hidden hover:shadow-lg hover:bg-blue-50 dark:hover:bg-gray-700 transform hover:scale-105 transition-all duration-300"
     >
       <img
         src={thumbnail}
@@ -33,18 +33,18 @@ const CourseCard = ({ course }) => {
         }}
       />
       <div className="p-4">
-        <h3 className="text-lg font-semibold text-gray-800 mb-2">
+        <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-2">
           {course.courseTitle}
         </h3>
-        <p className="text-gray-600 text-sm mb-3">{educatorName}</p>
+        <p className="text-gray-600 dark:text-gray-400 text-sm mb-3">{educatorName}</p>
 
         <div className="flex items-center justify-between mb-3">
           <Rating rating={calculateRating(course)} size="small" />
-          <p className="text-sm text-gray-500">
+          <p className="text-sm text-gray-500 dark:text-gray-400">
             {ratings.length} {ratings.length === 1 ? "rating" : "ratings"}
           </p>
         </div>
-        <p className="text-lg font-bold text-blue-600">
+        <p className="text-lg font-bold text-blue-600 dark:text-blue-400">
           {formatPrice(finalPrice)}
         </p>
       </div>

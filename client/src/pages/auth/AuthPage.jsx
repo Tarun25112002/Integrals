@@ -100,14 +100,14 @@ const AuthPage = ({ mode = "login" }) => {
   // the sign-in form to a user who is about to be redirected into the app.
   if (!isLoaded || isSignedIn) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white">
-        <div className="w-10 h-10 border-4 border-gray-200 border-t-blue-600 rounded-full animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-white dark:bg-gray-950">
+        <div className="w-10 h-10 border-4 border-gray-200 dark:border-gray-700 border-t-blue-600 rounded-full animate-spin" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex bg-white">
+    <div className="min-h-screen flex bg-white dark:bg-gray-950">
       {/* Brand panel */}
       <div className="hidden lg:flex lg:w-[45%] bg-gradient-to-br from-blue-700 via-blue-600 to-cyan-500 text-white flex-col justify-between p-12 relative overflow-hidden">
         <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-white/10 blur-3xl" />
@@ -150,16 +150,16 @@ const AuthPage = ({ mode = "login" }) => {
       </div>
 
       {/* Form panel */}
-      <div className="flex-1 flex items-center justify-center px-6 py-12">
+      <div className="flex-1 flex items-center justify-center px-6 py-12 bg-white dark:bg-gray-950">
         <div className="w-full max-w-md">
           <Link to="/" className="lg:hidden inline-block mb-10">
             <img src={assets.logo} alt="Integrals" className="w-28" />
           </Link>
 
-          <h2 className="text-3xl font-bold text-gray-900 mb-2">
+          <h2 className="text-3xl font-bold text-gray-900 dark:text-gray-100 mb-2">
             {isRegister ? "Create your account" : "Welcome back"}
           </h2>
-          <p className="text-gray-500 mb-8">
+          <p className="text-gray-500 dark:text-gray-400 mb-8">
             {isRegister
               ? "Start learning in less than a minute."
               : "Sign in to continue your courses."}
@@ -168,7 +168,7 @@ const AuthPage = ({ mode = "login" }) => {
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>
             {isRegister && (
               <div>
-                <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-1.5">
+                <label htmlFor="name" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
                   Full name
                 </label>
                 <input
@@ -179,14 +179,14 @@ const AuthPage = ({ mode = "login" }) => {
                   value={form.name}
                   onChange={handleChange}
                   placeholder="Aisha Verma"
-                  className="w-full px-4 py-2.5 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 placeholder-gray-400"
+                  className="w-full px-4 py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500"
                   required
                 />
               </div>
             )}
 
             <div>
-              <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1.5">
+              <label htmlFor="email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
                 Email
               </label>
               <input
@@ -197,14 +197,14 @@ const AuthPage = ({ mode = "login" }) => {
                 value={form.email}
                 onChange={handleChange}
                 placeholder="you@example.com"
-                className="w-full px-4 py-2.5 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 placeholder-gray-400"
+                className="w-full px-4 py-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500"
                 required
               />
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label htmlFor="password" className="block text-sm font-medium text-gray-700">
+                <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                   Password
                 </label>
                 {!isRegister && (
@@ -225,7 +225,7 @@ const AuthPage = ({ mode = "login" }) => {
                   value={form.password}
                   onChange={handleChange}
                   placeholder={isRegister ? "8+ characters, letters and numbers" : "Your password"}
-                  className="w-full px-4 py-2.5 pr-12 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 placeholder-gray-400"
+                  className="w-full px-4 py-2.5 pr-12 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500"
                   required
                 />
                 <button
@@ -251,7 +251,7 @@ const AuthPage = ({ mode = "login" }) => {
             {error && (
               <div
                 role="alert"
-                className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-4 py-3"
+                className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-sm rounded-lg px-4 py-3"
               >
                 {error}
               </div>
@@ -269,7 +269,7 @@ const AuthPage = ({ mode = "login" }) => {
             </button>
           </form>
 
-          <p className="mt-8 text-center text-sm text-gray-500">
+          <p className="mt-8 text-center text-sm text-gray-500 dark:text-gray-400">
             {isRegister ? "Already have an account? " : "New to Integrals? "}
             <Link
               to={isRegister ? "/login" : "/register"}

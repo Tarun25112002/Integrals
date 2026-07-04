@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Class-based dark mode: activate `dark:` utilities when `.dark` is on any ancestor */
+@variant dark (&:where(.dark, .dark *));
+
 * {
   font-family: Outfit;
   -webkit-font-smoothing: antialiased;
@@ -63,6 +66,14 @@ img {
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(85, 85, 85, 0.8);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(100, 100, 120, 0.5);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(140, 140, 160, 0.7);
 }
 
 @theme {

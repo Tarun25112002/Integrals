@@ -81,7 +81,7 @@ const Onboarding = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-6 py-12 bg-gradient-to-br from-slate-50 via-blue-50 to-cyan-50">
+    <div className="min-h-screen flex items-center justify-center px-6 py-12 bg-gradient-to-br from-slate-50 via-blue-50 to-cyan-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
       <div className="w-full max-w-3xl">
         <motion.div
           initial={{ opacity: 0, y: 12 }}
@@ -89,13 +89,13 @@ const Onboarding = () => {
           transition={{ duration: 0.35, ease: "easeOut" }}
           className="text-center mb-10"
         >
-          <p className="text-sm font-semibold text-blue-600 uppercase tracking-wider mb-3">
+          <p className="text-sm font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider mb-3">
             Welcome{user?.firstName ? `, ${user.firstName}` : ""} 👋
           </p>
-          <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-3">
+          <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 dark:text-gray-100 mb-3">
             How will you use Integrals?
           </h1>
-          <p className="text-gray-500 max-w-lg mx-auto">
+          <p className="text-gray-500 dark:text-gray-400 max-w-lg mx-auto">
             Pick the experience built for you. You can always become an educator
             later from your profile menu.
           </p>
@@ -115,10 +115,10 @@ const Onboarding = () => {
                 whileTap={{ scale: 0.98 }}
                 onClick={() => setSelected(role.key)}
                 aria-pressed={active}
-                className={`relative text-left rounded-2xl p-7 border-2 transition-colors cursor-pointer bg-white/80 backdrop-blur-xl shadow-sm ${
+                className={`relative text-left rounded-2xl p-7 border-2 transition-colors cursor-pointer bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl shadow-sm ${
                   active
-                    ? "border-blue-600 shadow-lg shadow-blue-100"
-                    : "border-transparent hover:border-blue-200"
+                    ? "border-blue-600 shadow-lg shadow-blue-100 dark:shadow-blue-900/30"
+                    : "border-transparent hover:border-blue-200 dark:hover:border-blue-700"
                 }`}
               >
                 {active && (
@@ -134,16 +134,16 @@ const Onboarding = () => {
                 )}
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center mb-5 transition-colors ${
-                    active ? "bg-blue-600 text-white" : "bg-blue-50 text-blue-600"
+                    active ? "bg-blue-600 text-white" : "bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400"
                   }`}
                 >
                   {role.icon}
                 </div>
-                <h2 className="text-lg font-bold text-gray-900 mb-1.5">{role.title}</h2>
-                <p className="text-sm text-gray-500 leading-relaxed mb-4">{role.text}</p>
+                <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-1.5">{role.title}</h2>
+                <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed mb-4">{role.text}</p>
                 <ul className="space-y-1.5">
                   {role.perks.map((perk) => (
-                    <li key={perk} className="flex items-center gap-2 text-sm text-gray-600">
+                    <li key={perk} className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
                       <svg
                         className="w-4 h-4 text-blue-500 flex-shrink-0"
                         fill="none"
@@ -179,7 +179,7 @@ const Onboarding = () => {
           </button>
           <button
             onClick={() => navigate(from, { replace: true })}
-            className="text-sm text-gray-400 hover:text-gray-600 transition-colors cursor-pointer"
+            className="text-sm text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors cursor-pointer"
           >
             Skip for now — continue as student
           </button>

@@ -4,6 +4,7 @@ import Navbar from "./components/student/Navbar";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { useAuthContext } from "./context/AuthContext";
+import { useTheme } from "./context/ThemeContext";
 import ChunkErrorBoundary from "./components/ChunkErrorBoundary";
 
 // Lazy load all page components for code splitting
@@ -47,17 +48,15 @@ const RequireAuth = ({ children }) => {
 
 function App() {
   const isEducatorRoute = useMatch("/educator/*");
-  // Derive from the location instead of chained useMatch() calls: `a || b`
-  // short-circuits, which skips hooks and crashes React with "Rendered fewer
-  // hooks than expected" the moment one of them matches.
   const { pathname } = useLocation();
+  const { theme } = useTheme();
   const isAuthRoute =
     ["/login", "/register", "/forgot-password", "/onboarding"].includes(
       pathname
     ) || pathname.startsWith("/reset-password/");
 
   return (
-    <div className="text-default min-h-screen bg-white text-gray-900">
+    <div className="text-default min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 transition-colors duration-300">
       <ToastContainer
         position="top-right"
         autoClose={3000}
@@ -68,7 +67,7 @@ function App() {
         pauseOnFocusLoss
         draggable
         pauseOnHover
-        theme="light"
+        theme={theme === "dark" ? "dark" : "light"}
       />
       {!isEducatorRoute && !isAuthRoute && <Navbar />}
       <ChunkErrorBoundary>

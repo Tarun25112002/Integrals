@@ -51,7 +51,7 @@ const Companies = () => {
 
   return (
     <div className="w-full py-6 px-4 sm:py-8">
-      <p className="text-gray-500 text-center text-sm sm:text-base mb-4">
+      <p className="text-gray-500 dark:text-gray-400 text-center text-sm sm:text-base mb-4">
         Trusted by learners from
       </p>
       <div className="w-full overflow-hidden">

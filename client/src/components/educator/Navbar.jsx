@@ -14,17 +14,17 @@ const Navbar = ({ toggleSidebar }) => {
   };
 
   return (
-    <div className="flex justify-between items-center px-4 sm:px-6 lg:px-8 border-b border-gray-200 py-3 bg-white/85 backdrop-blur-lg sticky top-0 z-20">
+    <div className="flex justify-between items-center px-4 sm:px-6 lg:px-8 border-b border-gray-200 dark:border-gray-700 py-3 bg-white/85 dark:bg-gray-900/90 backdrop-blur-lg sticky top-0 z-20">
       {/* Mobile Menu Button & Logo */}
       <div className="flex items-center gap-3">
         {toggleSidebar && (
           <button
             onClick={toggleSidebar}
-            className="lg:hidden p-2 hover:bg-gray-200 rounded-md transition-colors"
+            className="lg:hidden p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-md transition-colors"
             aria-label="Toggle sidebar"
           >
             <svg
-              className="w-6 h-6 text-gray-700"
+              className="w-6 h-6 text-gray-700 dark:text-gray-300"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -48,7 +48,7 @@ const Navbar = ({ toggleSidebar }) => {
       </div>
 
       {/* User Section */}
-      <div className="flex items-center gap-2 sm:gap-4 text-gray-700">
+      <div className="flex items-center gap-2 sm:gap-4 text-gray-700 dark:text-gray-300">
         {isLoaded ? (
           <>
             {user ? (
@@ -72,8 +72,8 @@ const Navbar = ({ toggleSidebar }) => {
           </>
         ) : (
           <div className="flex items-center gap-3">
-            <div className="hidden sm:block h-5 w-32 bg-gray-200 rounded animate-pulse"></div>
-            <div className="w-8 h-8 bg-gray-200 rounded-full animate-pulse"></div>
+            <div className="hidden sm:block h-5 w-32 bg-gray-200 dark:bg-gray-700 rounded animate-pulse"></div>
+            <div className="w-8 h-8 bg-gray-200 dark:bg-gray-700 rounded-full animate-pulse"></div>
           </div>
         )}
       </div>

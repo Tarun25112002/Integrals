@@ -32,7 +32,7 @@ const Educator = () => {
   }, [isSidebarOpen]);
 
   return (
-    <div className="flex flex-col min-h-screen bg-white text-default">
+    <div className="flex flex-col min-h-screen bg-white dark:bg-gray-950 text-default">
       {/* Navbar */}
       <Navbar toggleSidebar={toggleSidebar} />
 

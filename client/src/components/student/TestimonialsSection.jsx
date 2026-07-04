@@ -31,10 +31,10 @@ const TestimonialsSection = () => {
   return (
     <div className="pb-16 px-6 md:px-0 max-w-6xl mx-auto">
       <div className="text-center">
-        <h2 className="text-3xl md:text-4xl font-semibold text-gray-900">
+        <h2 className="text-3xl md:text-4xl font-semibold text-gray-900 dark:text-gray-100">
           What learners say
         </h2>
-        <p className="md:text-base text-gray-500 mt-3">
+        <p className="md:text-base text-gray-500 dark:text-gray-400 mt-3">
           Real reviews from students enrolled in our courses.
         </p>
       </div>
@@ -43,7 +43,7 @@ const TestimonialsSection = () => {
         {testimonials.map((testimonial) => (
           <div
             key={testimonial._id}
-            className="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-shadow duration-300 h-full flex flex-col justify-between text-left"
+            className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm hover:shadow-md transition-shadow duration-300 h-full flex flex-col justify-between text-left"
           >
             <div className="p-6">
               <div
@@ -59,24 +59,24 @@ const TestimonialsSection = () => {
                   />
                 ))}
               </div>
-              <p className="text-gray-600 mt-4 leading-relaxed">
-                “{testimonial.feedback}”
+              <p className="text-gray-600 dark:text-gray-300 mt-4 leading-relaxed">
+                "{testimonial.feedback}"
               </p>
             </div>
 
             <div className="px-6 pb-6 flex items-center gap-3">
               <img
-                className="h-12 w-12 rounded-full object-cover bg-gray-100"
+                className="h-12 w-12 rounded-full object-cover bg-gray-100 dark:bg-gray-700"
                 src={testimonial.image}
                 alt={testimonial.name}
                 loading="lazy"
               />
               <div>
-                <h3 className="text-base font-semibold text-gray-900">
+                <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">
                   {testimonial.name}
                 </h3>
                 {testimonial.courseTitle && (
-                  <p className="text-sm text-gray-600">
+                  <p className="text-sm text-gray-600 dark:text-gray-400">
                     Learner · {testimonial.courseTitle}
                   </p>
                 )}
