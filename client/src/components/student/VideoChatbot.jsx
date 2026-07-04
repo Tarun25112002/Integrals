@@ -162,6 +162,29 @@ const MessageBubble = ({ message }) => {
             </ReactMarkdown>
           </div>
         )}
+
+        {/* RAG source citations */}
+        {!isUser && message.sources?.length > 0 && (
+          <div className="mt-2 pt-2 border-t border-gray-100 flex flex-wrap gap-1">
+            {message.sources.slice(0, 4).map((source, i) => (
+              <span
+                key={i}
+                className="inline-flex items-center gap-1 text-[10px] bg-gray-50 text-gray-500 px-2 py-0.5 rounded-full border border-gray-100"
+                title={source.title}
+              >
+                {source.type === "lecture" ? "🎬" : "📄"}
+                <span className="truncate max-w-[140px]">
+                  {source.title}
+                  {Number.isFinite(source.startTime)
+                    ? ` @ ${Math.floor(source.startTime / 60)}:${String(
+                        source.startTime % 60
+                      ).padStart(2, "0")}`
+                    : ""}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -346,7 +369,11 @@ const VideoChatbot = ({ courseId, lectureId, lectureTitle, onClose }) => {
             data.answerMarkdown || data.answer || String(data.answer || "");
           setMessages((prev) => [
             ...prev,
-            { role: "assistant", content: answer },
+            {
+              role: "assistant",
+              content: answer,
+              sources: Array.isArray(data.sources) ? data.sources : [],
+            },
           ]);
         } else {
           throw new Error(data.message || "Unable to process your question.");
