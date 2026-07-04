@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
 import { toast } from "react-toastify";
-import { motion } from "framer-motion";
 import { useAuthContext } from "../../context/AuthContext";
 
 const ResetPassword = () => {

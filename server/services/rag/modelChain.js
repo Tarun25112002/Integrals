@@ -11,6 +11,7 @@ import {
   cooldownRemainingMs,
   parseRetryDelayMs,
   isRateLimitError,
+  isDailyQuotaError,
   isTransientError,
   withBackoff,
 } from "./rateLimiter.js";
@@ -175,15 +176,28 @@ export const generateText = async ({
     );
   }
 
+  // How long we're willing to wait on a model's local RPM budget before
+  // skipping to the next model in the chain. The last model gets a generous
+  // wait because there is nothing to fall back to after it.
+  const limiterWaitMs = Number(process.env.RAG_LIMITER_MAX_WAIT_MS) || 2500;
+
   const causes = [];
-  for (const { provider, model } of chain) {
+  for (let i = 0; i < chain.length; i++) {
+    const { provider, model } = chain[i];
     const key = `${provider}:${model}`;
     if (isCoolingDown(key)) {
       causes.push({ model: key, error: "cooling down after rate limit" });
       continue;
     }
+    const acquired = await getLimiter(key, rpmFor(model)).acquire(
+      i === chain.length - 1 ? 60_000 : limiterWaitMs
+    );
+    if (!acquired) {
+      causes.push({ model: key, error: "local RPM budget exhausted" });
+      console.warn(`[rag] ${key} RPM budget exhausted, trying next model`);
+      continue;
+    }
     try {
-      await getLimiter(key, rpmFor(model)).acquire();
       const text = await withBackoff(
         () =>
           provider === "gemini"
@@ -199,7 +213,11 @@ export const generateText = async ({
     } catch (error) {
       causes.push({ model: key, error: error.message });
       if (isRateLimitError(error)) {
-        const cooldownMs = parseRetryDelayMs(error) || 60_000;
+        // Daily quota exhaustion means the model is dead for hours — bench it
+        // long enough that we stop wasting a failed probe on every request.
+        const cooldownMs = isDailyQuotaError(error)
+          ? Math.max(parseRetryDelayMs(error) || 0, 30 * 60_000)
+          : parseRetryDelayMs(error) || 60_000;
         markCooldown(key, cooldownMs);
         console.warn(`[rag] ${key} rate-limited, cooling down ${cooldownMs}ms`);
       } else {

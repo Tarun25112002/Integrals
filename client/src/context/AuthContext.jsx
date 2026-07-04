@@ -120,6 +120,7 @@ export const AuthProvider = ({ children }) => {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuthContext = () => {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuthContext must be used inside AuthProvider");
@@ -128,16 +129,19 @@ export const useAuthContext = () => {
 
 // ---- Clerk-compatible hooks (drop-in replacements) ----
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => {
   const { getToken, isLoaded, isSignedIn, signOut, user } = useAuthContext();
   return { getToken, isLoaded, isSignedIn, signOut, userId: user?.id ?? null };
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useUser = () => {
   const { user, isLoaded, isSignedIn } = useAuthContext();
   return { user, isLoaded, isSignedIn };
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useClerk = () => {
   const { openSignIn, signOut } = useAuthContext();
   return { openSignIn, signOut };

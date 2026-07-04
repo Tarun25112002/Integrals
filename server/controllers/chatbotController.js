@@ -4,7 +4,32 @@ import Course from "../models/Course.js";
 import ChatSession from "../models/ChatSession.js";
 import { retrieveContext, formatContext } from "../services/rag/retrieve.js";
 import { generateText, ModelChainError } from "../services/rag/modelChain.js";
-import { ingestManualTranscription } from "../services/rag/ingest.js";
+import {
+  ingestManualTranscription,
+  ingestLectureVideo,
+} from "../services/rag/ingest.js";
+
+// Lectures currently being auto-ingested (fire-and-forget), so concurrent
+// questions don't kick off duplicate transcription jobs.
+const ingestInFlight = new Set();
+
+// When a student asks about a lecture that has no transcript yet, start
+// ingesting it in the background so the next question has real context.
+const autoIngestInBackground = (course, lectureId) => {
+  const key = `${course._id}:${lectureId}`;
+  if (ingestInFlight.has(key)) return;
+  ingestInFlight.add(key);
+  ingestLectureVideo({ course, lectureId })
+    .then((r) =>
+      console.log(
+        `[chatbot] auto-ingested ${key}: ${r.chunkCount} chunks (${r.source})`
+      )
+    )
+    .catch((err) =>
+      console.warn(`[chatbot] auto-ingest failed for ${key}: ${err.message}`)
+    )
+    .finally(() => ingestInFlight.delete(key));
+};
 
 // Main: Ask a question about video/course content (RAG-powered).
 // Retrieval pulls the most relevant chunks from the current lecture's
@@ -63,8 +88,15 @@ export const askQuestion = async (req, res) => {
     });
     const { contextText, sources } = formatContext(hits);
 
+    // No transcript yet for this lecture: answer from whatever we have now,
+    // and transcribe the video in the background for future questions.
+    const transcriptPreparing = Boolean(effectiveLectureId && !hasTranscript);
+    if (transcriptPreparing) {
+      autoIngestInBackground(course, effectiveLectureId);
+    }
+
     console.log(
-      `[chatbot] course=${course.courseTitle} lecture=${lectureTitle} hits=${hits.length} vector=${usedVectorSearch}`
+      `[chatbot] course=${course.courseTitle} lecture=${lectureTitle} hits=${hits.length} vector=${usedVectorSearch} preparing=${transcriptPreparing}`
     );
 
     // Build conversation context
@@ -173,6 +205,7 @@ YOUR RESPONSE:`;
       answer,
       answerMarkdown,
       hasTranscription: hasTranscript,
+      transcriptPreparing,
       sources,
       model: `${provider}/${model}`,
       sessionId,

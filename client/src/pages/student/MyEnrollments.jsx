@@ -38,7 +38,7 @@ function MyEnrollments() {
         if (data.success) {
           setProgressArray(data.data);
         }
-      } catch (error) {
+      } catch {
         // Progress fetch failed silently - will show 0%
       }
     };

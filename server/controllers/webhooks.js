@@ -74,12 +74,12 @@ export const stripeWebhooks = async (req, res) => {
             .json({ received: true, error: "User or Course not found" });
         }
 
-        if (!courseData.enrolledStudents.includes(userData._id)) {
+        if (!courseData.enrolledStudents.some((s) => s.toString() === userData._id.toString())) {
           courseData.enrolledStudents.push(userData._id);
           await courseData.save();
         }
 
-        if (!userData.enrolledCourses.includes(courseData._id)) {
+        if (!userData.enrolledCourses.some((c) => c.toString() === courseData._id.toString())) {
           userData.enrolledCourses.push(courseData._id);
           await userData.save();
         }
@@ -115,12 +115,12 @@ export const stripeWebhooks = async (req, res) => {
           break;
         }
 
-        if (!courseData.enrolledStudents.includes(userData._id)) {
+        if (!courseData.enrolledStudents.some((s) => s.toString() === userData._id.toString())) {
           courseData.enrolledStudents.push(userData._id);
           await courseData.save();
         }
 
-        if (!userData.enrolledCourses.includes(courseData._id)) {
+        if (!userData.enrolledCourses.some((c) => c.toString() === courseData._id.toString())) {
           userData.enrolledCourses.push(courseData._id);
           await userData.save();
         }

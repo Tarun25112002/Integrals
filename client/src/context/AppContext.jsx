@@ -5,12 +5,13 @@ import { toast } from "react-toastify";
 import axios from "axios";
 import { useAuthContext } from "./AuthContext";
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const AppContext = createContext();
 
 export const AppContextProvider = (props) => {
   const backendUrl = import.meta.env.VITE_BACKEND_URL;
   const navigate = useNavigate();
-  const { user, getToken, isSignedIn } = useAuthContext();
+  const { getToken, isSignedIn } = useAuthContext();
   const currency = import.meta.env.VITE_CURRENCY;
   const [allCourses, setAllCourses] = useState([]);
   const [isEducator, setIsEducator] = useState(false);

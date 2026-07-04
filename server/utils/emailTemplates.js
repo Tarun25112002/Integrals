@@ -52,6 +52,14 @@ const button = (href, label) => `
 
 export const welcomeEmail = ({ name, clientUrl }) => ({
   subject: "Welcome to Integrals — your courses are waiting",
+  // Use a dedicated EmailJS template if configured, else the default one.
+  templateId:
+    process.env.EMAILJS_TEMPLATE_ID_WELCOME || process.env.EMAILJS_TEMPLATE_ID,
+  // Discrete variables for a template designed in the EmailJS editor.
+  params: {
+    name,
+    action_url: `${clientUrl}/course-list`,
+  },
   text: `Hi ${name}, welcome to Integrals! Browse courses at ${clientUrl}/course-list`,
   html: baseLayout(
     "Welcome to Integrals",
@@ -75,6 +83,15 @@ export const welcomeEmail = ({ name, clientUrl }) => ({
 
 export const passwordResetEmail = ({ name, resetUrl, expiresMinutes }) => ({
   subject: "Reset your Integrals password",
+  // Use a dedicated EmailJS template if configured, else the default one.
+  templateId:
+    process.env.EMAILJS_TEMPLATE_ID_RESET || process.env.EMAILJS_TEMPLATE_ID,
+  // Discrete variables for a template designed in the EmailJS editor.
+  params: {
+    name,
+    reset_url: resetUrl,
+    expires_minutes: String(expiresMinutes),
+  },
   text: `Hi ${name}, reset your password here (valid ${expiresMinutes} minutes): ${resetUrl}`,
   html: baseLayout(
     "Reset your password",

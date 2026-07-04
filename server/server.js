@@ -14,6 +14,7 @@ import courseRouter from "./routes/courseRoutes.js";
 import userRouter from "./routes/userRoutes.js";
 import chatbotRouter from "./routes/chatbotRoutes.js";
 import ragRouter from "./routes/ragRoutes.js";
+import testRouter from "./routes/testRoutes.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   console.error("FATAL: JWT_SECRET is missing or too short (min 32 chars).");
@@ -75,6 +76,7 @@ app.use("/api/course", optionalAuth, courseRouter);
 app.use("/api/user", userRouter);
 app.use("/api/chatbot", chatbotRouter);
 app.use("/api/rag", ragRouter);
+app.use("/api/test", testRouter);
 
 app.use(notFound);
 app.use(errorHandler);

@@ -1,5 +1,4 @@
 import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
 
 // Shared layout for static legal/policy pages
 const LegalPage = ({ title, updated, children }) => {

@@ -4,7 +4,15 @@
 // a rate limiter to stay inside free-tier RPM caps.
 
 import { GoogleGenerativeAI } from "@google/generative-ai";
-import { getLimiter, withBackoff, isRateLimitError, isTransientError } from "./rateLimiter.js";
+import {
+  getLimiter,
+  withBackoff,
+  isRateLimitError,
+  isTransientError,
+  markCooldown,
+  isCoolingDown,
+  parseRetryDelayMs,
+} from "./rateLimiter.js";
 
 const EMBEDDING_MODEL =
   process.env.GEMINI_EMBEDDING_MODEL || "gemini-embedding-001";
@@ -24,7 +32,9 @@ export const embeddingsAvailable = () => Boolean(process.env.GEMINI_API_KEY);
 
 export const getEmbeddingModelName = () => EMBEDDING_MODEL;
 
-const limiter = () => getLimiter(`embed:${EMBEDDING_MODEL}`, EMBED_RPM);
+const EMBED_KEY = `embed:${EMBEDDING_MODEL}`;
+
+const limiter = () => getLimiter(EMBED_KEY, EMBED_RPM);
 
 const retryOpts = (label) => ({
   retries: 3,
@@ -44,18 +54,25 @@ const normalize = (values) => {
   return values.map((v) => v / norm);
 };
 
-const embedOne = async (model, text, taskType, label) => {
+const embedOne = async (model, text, taskType, label, opts = null) => {
   await limiter().acquire();
-  const result = await withBackoff(
-    () =>
-      model.embedContent({
-        content: { parts: [{ text: String(text).slice(0, MAX_CHARS) }] },
-        taskType,
-        outputDimensionality: EMBED_DIMENSIONS,
-      }),
-    retryOpts(label)
-  );
-  return normalize(result.embedding.values);
+  try {
+    const result = await withBackoff(
+      () =>
+        model.embedContent({
+          content: { parts: [{ text: String(text).slice(0, MAX_CHARS) }] },
+          taskType,
+          outputDimensionality: EMBED_DIMENSIONS,
+        }),
+      opts || retryOpts(label)
+    );
+    return normalize(result.embedding.values);
+  } catch (error) {
+    if (isRateLimitError(error)) {
+      markCooldown(EMBED_KEY, parseRetryDelayMs(error) || 60_000);
+    }
+    throw error;
+  }
 };
 
 // Embed an array of document texts. Returns an array of vectors (same order).
@@ -72,9 +89,20 @@ export const embedTexts = async (texts, { taskType = "RETRIEVAL_DOCUMENT" } = {}
   return vectors;
 };
 
-// Embed a single search query.
+// Embed a single search query. Unlike ingestion (a background job that can
+// afford to wait out rate limits), query embedding sits on the request path —
+// fail fast on rate limits so retrieval drops to keyword search immediately.
 export const embedQuery = async (text) => {
   const model = getModel();
   if (!model) throw new Error("Embeddings unavailable: GEMINI_API_KEY not set");
-  return embedOne(model, text, "RETRIEVAL_QUERY", "embed query");
+  if (isCoolingDown(EMBED_KEY)) {
+    throw new Error("Embedding model is cooling down after a rate limit");
+  }
+  return embedOne(model, text, "RETRIEVAL_QUERY", "embed query", {
+    retries: 1,
+    baseDelayMs: 1000,
+    maxDelayMs: 4000,
+    shouldRetry: (err) => isTransientError(err) && !isRateLimitError(err),
+    label: "embed query",
+  });
 };

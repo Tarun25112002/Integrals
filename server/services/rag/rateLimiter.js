@@ -13,26 +13,31 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 class SlidingWindowLimiter {
   constructor(rpm) {
     this.rpm = Math.max(1, rpm);
-    this.timestamps = [];
-    this.queue = Promise.resolve();
+    // Scheduled call times (past calls + future reservations), non-decreasing.
+    this.slots = [];
   }
 
-  // Resolves when a request slot is available. Calls are serialized so
-  // concurrent callers cannot burst past the limit.
-  acquire() {
-    this.queue = this.queue.then(async () => {
-      const now = Date.now();
-      this.timestamps = this.timestamps.filter((t) => now - t < WINDOW_MS);
-      if (this.timestamps.length >= this.rpm) {
-        const waitMs = WINDOW_MS - (now - this.timestamps[0]) + 50;
-        await sleep(waitMs);
-        this.timestamps = this.timestamps.filter(
-          (t) => Date.now() - t < WINDOW_MS
-        );
-      }
-      this.timestamps.push(Date.now());
-    });
-    return this.queue;
+  prune(now) {
+    while (this.slots.length && this.slots[0] <= now - WINDOW_MS) {
+      this.slots.shift();
+    }
+  }
+
+  // Reserve the next free slot and resolve true when it arrives. If the wait
+  // would exceed maxWaitMs, reserves nothing and resolves false immediately —
+  // callers (the model chain) use this to skip to the next provider instead
+  // of queueing behind a saturated model.
+  async acquire(maxWaitMs = Infinity) {
+    const now = Date.now();
+    this.prune(now);
+    const at =
+      this.slots.length < this.rpm
+        ? now
+        : Math.max(now, this.slots[this.slots.length - this.rpm] + WINDOW_MS + 50);
+    if (at - now > maxWaitMs) return false;
+    this.slots.push(at);
+    if (at > now) await sleep(at - now);
+    return true;
   }
 }
 
@@ -96,6 +101,14 @@ export const isRateLimitError = (error) => {
     message.includes("resource_exhausted") ||
     message.includes("quota")
   );
+};
+
+// Daily (RPD) quota exhaustion: the model is dead until the quota resets, so
+// a short cooldown just wastes a failed probe on every request.
+// Gemini quota metrics look like "...GenerateRequestsPerDayPerProjectPerModel".
+export const isDailyQuotaError = (error) => {
+  const message = String(error?.message || "");
+  return /per\s*day|PerDay|daily/i.test(message);
 };
 
 export const isTransientError = (error) => {

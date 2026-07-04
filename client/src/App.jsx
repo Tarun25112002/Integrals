@@ -47,12 +47,14 @@ const RequireAuth = ({ children }) => {
 
 function App() {
   const isEducatorRoute = useMatch("/educator/*");
+  // Derive from the location instead of chained useMatch() calls: `a || b`
+  // short-circuits, which skips hooks and crashes React with "Rendered fewer
+  // hooks than expected" the moment one of them matches.
+  const { pathname } = useLocation();
   const isAuthRoute =
-    useMatch("/login") ||
-    useMatch("/register") ||
-    useMatch("/forgot-password") ||
-    useMatch("/reset-password/*") ||
-    useMatch("/onboarding");
+    ["/login", "/register", "/forgot-password", "/onboarding"].includes(
+      pathname
+    ) || pathname.startsWith("/reset-password/");
 
   return (
     <div className="text-default min-h-screen bg-white text-gray-900">

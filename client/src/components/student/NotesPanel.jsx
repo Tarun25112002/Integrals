@@ -25,8 +25,10 @@ const NotesPanel = ({ courseId, lectureId, lectureTitle, onClose }) => {
     let cancelled = false;
     (async () => {
       try {
+        const token = await getToken();
         const { data } = await axios.get(
-          `${backendUrl}/api/rag/documents/${courseId}`
+          `${backendUrl}/api/rag/documents/${courseId}`,
+          { headers: { Authorization: `Bearer ${token}` } }
         );
         if (!cancelled && data.success) {
           setDocuments(
@@ -40,7 +42,7 @@ const NotesPanel = ({ courseId, lectureId, lectureTitle, onClose }) => {
     return () => {
       cancelled = true;
     };
-  }, [backendUrl, courseId]);
+  }, [backendUrl, courseId, getToken]);
 
   // Load any cached note whenever the selected source changes
   const loadCachedNote = useCallback(async () => {
@@ -51,15 +53,16 @@ const NotesPanel = ({ courseId, lectureId, lectureTitle, onClose }) => {
         source.type === "document"
           ? { documentId: source.doc._id }
           : { lectureId };
+      const token = await getToken();
       const { data } = await axios.get(
         `${backendUrl}/api/rag/notes/${courseId}`,
-        { params }
+        { params, headers: { Authorization: `Bearer ${token}` } }
       );
       if (data.success && data.exists) setNote(data.note);
     } catch {
       /* no cached note is fine */
     }
-  }, [backendUrl, courseId, lectureId, source]);
+  }, [backendUrl, courseId, lectureId, source, getToken]);
 
   useEffect(() => {
     loadCachedNote();

@@ -91,7 +91,7 @@ const mongoBackend = {
 // ---------------------------------------------------------------------------
 let pineconeHost = null;
 
-const pineconeFetch = async (url, body) => {
+const pineconeFetch = async (url, body, { ignoreStatus = [] } = {}) => {
   const response = await withBackoff(
     async () => {
       const res = await fetch(url, {
@@ -103,7 +103,7 @@ const pineconeFetch = async (url, body) => {
         },
         body: JSON.stringify(body),
       });
-      if (!res.ok) {
+      if (!res.ok && !ignoreStatus.includes(res.status)) {
         const text = await res.text().catch(() => "");
         const error = new Error(`Pinecone ${res.status}: ${text.slice(0, 300)}`);
         error.status = res.status;
@@ -199,9 +199,11 @@ const pineconeBackend = {
       ids.push(buildChunkId({ sourceType, courseId, lectureId, documentId, chunkIndex: i }));
     }
     for (let i = 0; i < ids.length; i += 500) {
-      await pineconeFetch(`${host}/vectors/delete`, {
-        ids: ids.slice(i, i + 500),
-      });
+      await pineconeFetch(
+        `${host}/vectors/delete`,
+        { ids: ids.slice(i, i + 500) },
+        { ignoreStatus: [404] } // 404 = namespace not found (empty index) — nothing to delete
+      );
     }
   },
 };
