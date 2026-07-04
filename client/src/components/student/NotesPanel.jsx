@@ -110,15 +110,59 @@ const NotesPanel = ({ courseId, lectureId, lectureTitle, onClose }) => {
     }
   };
 
-  const downloadNotes = () => {
-    if (!note) return;
-    const blob = new Blob([note.contentMarkdown], { type: "text/markdown" });
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  const triggerBlobDownload = (blob, filename) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${(note.title || "notes").replace(/[^\w\s-]/g, "")}-notes.md`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const downloadNotes = () => {
+    if (!note) return;
+    const blob = new Blob([note.contentMarkdown], { type: "text/markdown" });
+    triggerBlobDownload(
+      blob,
+      `${(note.title || "notes").replace(/[^\w\s-]/g, "")}-notes.md`
+    );
+  };
+
+  // Backend-generated, print-ready PDF of the cached note.
+  const downloadPdf = async () => {
+    if (!note || downloadingPdf) return;
+    setDownloadingPdf(true);
+    setError(null);
+    try {
+      const token = await getToken();
+      const params =
+        source.type === "document"
+          ? { documentId: source.doc._id }
+          : { lectureId };
+      const { data } = await axios.get(
+        `${backendUrl}/api/rag/notes/${courseId}/pdf`,
+        {
+          params,
+          headers: { Authorization: `Bearer ${token}` },
+          responseType: "blob",
+          timeout: 60000,
+        }
+      );
+      triggerBlobDownload(
+        data,
+        `${(note.title || "notes").replace(/[^\w\s-]/g, "")}-notes.pdf`
+      );
+    } catch (err) {
+      setError(
+        err?.response?.data?.message ||
+          err.message ||
+          "Failed to download PDF"
+      );
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const sourceLabel =
@@ -311,9 +355,16 @@ const NotesPanel = ({ courseId, lectureId, lectureTitle, onClose }) => {
             </button>
             <button
               onClick={downloadNotes}
-              className="text-xs px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+              className="text-xs px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors"
             >
-              ⬇ Download .md
+              ⬇ .md
+            </button>
+            <button
+              onClick={downloadPdf}
+              disabled={downloadingPdf}
+              className="text-xs px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors"
+            >
+              {downloadingPdf ? "Preparing…" : "📄 Download PDF"}
             </button>
           </div>
         </div>

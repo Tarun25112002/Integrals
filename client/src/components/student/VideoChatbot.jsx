@@ -6,6 +6,7 @@ import rehypeSanitize from "rehype-sanitize";
 import rehypeHighlight from "rehype-highlight";
 import { defaultSchema } from "hast-util-sanitize";
 import "highlight.js/styles/github-dark.css";
+import { useAuth } from "../../context/AuthContext";
 
 const markdownSanitizeSchema = {
   ...defaultSchema,
@@ -24,8 +25,9 @@ const markdownSanitizeSchema = {
 };
 
 // Reusable message bubble component with markdown rendering
-const MessageBubble = ({ message }) => {
+const MessageBubble = ({ message, onToggleLike }) => {
   const isUser = message.role === "user";
+  const canLike = !isUser && Boolean(message._id);
 
   return (
     <div
@@ -185,6 +187,25 @@ const MessageBubble = ({ message }) => {
             ))}
           </div>
         )}
+
+        {/* Per-message like (persisted to the chat session) */}
+        {canLike && (
+          <div className="mt-2 pt-2 border-t border-gray-100 flex items-center gap-2">
+            <button
+              onClick={() => onToggleLike?.(message._id, message.liked)}
+              className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full transition-colors ${
+                message.liked
+                  ? "bg-blue-50 text-blue-700"
+                  : "bg-gray-50 text-gray-500 hover:bg-gray-100"
+              }`}
+              aria-pressed={Boolean(message.liked)}
+              title={message.liked ? "Remove like" : "Like this answer"}
+            >
+              <span>{message.liked ? "👍" : "👍🏻"}</span>
+              <span>{message.liked ? "Liked" : "Helpful?"}</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -240,6 +261,9 @@ const VideoChatbot = ({ courseId, lectureId, lectureTitle, onClose }) => {
   const [hasTranscription, setHasTranscription] = useState(null);
   const [error, setError] = useState(null);
   const [rateLimitUntil, setRateLimitUntil] = useState(null);
+  const [sessionId, setSessionId] = useState(null);
+
+  const { getToken } = useAuth();
 
   const messagesContainerRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -299,18 +323,52 @@ const VideoChatbot = ({ courseId, lectureId, lectureTitle, onClose }) => {
     inputRef.current?.focus();
   }, []);
 
-  // Reset on lecture change
+  // On lecture change: reset to the greeting, then load any saved history for
+  // this lecture so the student's conversation and likes persist across visits.
   useEffect(() => {
-    setMessages([
-      {
-        role: "assistant",
-        content: `Hi! I'm your AI assistant for "${lectureTitle}". Ask me anything about the video content!`,
-      },
-    ]);
+    let cancelled = false;
+    const greeting = {
+      role: "assistant",
+      content: `Hi! I'm your AI assistant for "${lectureTitle}". Ask me anything about the video content!`,
+    };
+    setMessages([greeting]);
     setInput("");
     setHasTranscription(null);
     setError(null);
-  }, [lectureTitle]);
+    setSessionId(null);
+
+    if (!backendUrl || !courseId) return;
+    (async () => {
+      try {
+        const token = await getToken();
+        const { data } = await axios.get(
+          `${backendUrl}/api/chatbot/session/${courseId}/${
+            lectureId ?? "default"
+          }`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (cancelled || !data.success) return;
+        if (Array.isArray(data.messages) && data.messages.length > 0) {
+          setSessionId(data.sessionId);
+          setMessages([
+            greeting,
+            ...data.messages.map((m) => ({
+              _id: m._id,
+              role: m.role,
+              content: m.content,
+              sources: Array.isArray(m.sources) ? m.sources : [],
+              liked: Boolean(m.liked),
+            })),
+          ]);
+        }
+      } catch {
+        /* no saved history is fine */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [backendUrl, courseId, lectureId, lectureTitle, getToken]);
 
   useEffect(() => {
     return () => {
@@ -351,6 +409,7 @@ const VideoChatbot = ({ courseId, lectureId, lectureTitle, onClose }) => {
         abortRef.current = controller;
 
         const conversationHistory = (messagesRef.current || []).slice(-8);
+        const token = await getToken();
         const { data } = await axios.post(
           `${backendUrl}/api/chatbot/ask`,
           {
@@ -359,20 +418,26 @@ const VideoChatbot = ({ courseId, lectureId, lectureTitle, onClose }) => {
             question: userMessage,
             conversationHistory,
           },
-          { signal: controller.signal }
+          {
+            signal: controller.signal,
+            headers: { Authorization: `Bearer ${token}` },
+          }
         );
 
         if (data.success) {
           setHasTranscription(data.hasTranscription ?? null);
+          if (data.sessionId) setSessionId(data.sessionId);
           // Prefer structured response if available (markdown or parts)
           const answer =
             data.answerMarkdown || data.answer || String(data.answer || "");
           setMessages((prev) => [
             ...prev,
             {
+              _id: data.assistantMessageId || undefined,
               role: "assistant",
               content: answer,
               sources: Array.isArray(data.sources) ? data.sources : [],
+              liked: false,
             },
           ]);
         } else {
@@ -422,7 +487,7 @@ const VideoChatbot = ({ courseId, lectureId, lectureTitle, onClose }) => {
         setIsLoading(false);
       }
     },
-    [backendUrl, courseId, lectureId, isLoading, isRateLimited]
+    [backendUrl, courseId, lectureId, isLoading, isRateLimited, getToken]
   );
 
   const handleSubmit = useCallback(
@@ -433,12 +498,50 @@ const VideoChatbot = ({ courseId, lectureId, lectureTitle, onClose }) => {
     [input, sendQuestion]
   );
 
-  const handleReset = useCallback(() => {
+  // Toggle a persisted "like" on an assistant message (optimistic).
+  const toggleLike = useCallback(
+    async (messageId, currentLiked) => {
+      if (!sessionId || !messageId) return;
+      const nextLiked = !currentLiked;
+      setMessages((prev) =>
+        prev.map((m) => (m._id === messageId ? { ...m, liked: nextLiked } : m))
+      );
+      try {
+        const token = await getToken();
+        await axios.post(
+          `${backendUrl}/api/chatbot/session/like`,
+          { sessionId, messageId, liked: nextLiked },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      } catch {
+        // Roll back on failure
+        setMessages((prev) =>
+          prev.map((m) =>
+            m._id === messageId ? { ...m, liked: currentLiked } : m
+          )
+        );
+      }
+    },
+    [sessionId, backendUrl, getToken]
+  );
+
+  const handleReset = useCallback(async () => {
     setMessages([initialMessage]);
     setError(null);
     setHasTranscription(null);
     setRateLimitUntil(null);
-  }, [initialMessage]);
+    setSessionId(null);
+    if (!backendUrl || !courseId) return;
+    try {
+      const token = await getToken();
+      await axios.delete(
+        `${backendUrl}/api/chatbot/session/${courseId}/${lectureId ?? "default"}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+    } catch {
+      /* clearing server history is best-effort */
+    }
+  }, [initialMessage, backendUrl, courseId, lectureId, getToken]);
 
   return (
     <div className="h-full w-full bg-white shadow-lg flex flex-col rounded-xl border border-gray-200 overflow-hidden">
@@ -535,7 +638,11 @@ const VideoChatbot = ({ courseId, lectureId, lectureTitle, onClose }) => {
         className="flex-1 overflow-y-auto p-3 space-y-3 bg-gradient-to-b from-gray-50/50 to-white"
       >
         {messages.map((message, index) => (
-          <MessageBubble key={index} message={message} />
+          <MessageBubble
+            key={message._id || index}
+            message={message}
+            onToggleLike={toggleLike}
+          />
         ))}
         {isLoading && <TypingIndicator />}
         <div ref={messagesEndRef} />

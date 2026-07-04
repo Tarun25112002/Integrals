@@ -8,6 +8,7 @@ import {
   generateLectureNotes,
   generateDocumentNotes,
   getNote,
+  downloadNotePdf,
 } from "../controllers/ragController.js";
 import {
   protectEducator,
@@ -36,6 +37,7 @@ ragRouter.delete("/documents/:documentId", protectEducator, deleteDocument);
 // --- Note generation (any signed-in user) ---
 ragRouter.post("/notes/lecture", protectUser, apiThrottle(6), generateLectureNotes);
 ragRouter.post("/notes/document", protectUser, apiThrottle(6), generateDocumentNotes);
+ragRouter.get("/notes/:courseId/pdf", protectUser, downloadNotePdf);
 ragRouter.get("/notes/:courseId", protectUser, getNote);
 
 export default ragRouter;

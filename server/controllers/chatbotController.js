@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Transcription from "../models/Transcription.js";
 import Course from "../models/Course.js";
+import ChatSession from "../models/ChatSession.js";
 import { retrieveContext, formatContext } from "../services/rag/retrieve.js";
 import { generateText, ModelChainError } from "../services/rag/modelChain.js";
 import { ingestManualTranscription } from "../services/rag/ingest.js";
@@ -127,6 +128,46 @@ YOUR RESPONSE:`;
     answerMarkdown = answerMarkdown.replace(/•\s*/g, "- ");
     answerMarkdown = answerMarkdown.replace(/\n{3,}/g, "\n\n").trim();
 
+    // Persist the exchange to the user's chat session for this lecture. Kept
+    // best-effort so a DB hiccup never blocks the AI answer from returning.
+    let sessionId = null;
+    let assistantMessageId = null;
+    try {
+      const userId = req.userId || req.auth()?.userId;
+      if (userId) {
+        const sessionLectureId = effectiveLectureId || "default";
+        const session = await ChatSession.findOneAndUpdate(
+          { userId, courseId, lectureId: sessionLectureId },
+          {
+            $setOnInsert: {
+              userId,
+              courseId,
+              lectureId: sessionLectureId,
+            },
+            $set: { title: lectureTitle },
+            $push: {
+              messages: {
+                $each: [
+                  { role: "user", content: question },
+                  {
+                    role: "assistant",
+                    content: answerMarkdown,
+                    sources: Array.isArray(sources) ? sources : [],
+                    model: `${provider}/${model}`,
+                  },
+                ],
+              },
+            },
+          },
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        );
+        sessionId = session._id;
+        assistantMessageId = session.messages[session.messages.length - 1]?._id;
+      }
+    } catch (persistError) {
+      console.warn(`[chatbot] failed to persist session: ${persistError.message}`);
+    }
+
     return res.json({
       success: true,
       answer,
@@ -134,6 +175,8 @@ YOUR RESPONSE:`;
       hasTranscription: hasTranscript,
       sources,
       model: `${provider}/${model}`,
+      sessionId,
+      assistantMessageId,
     });
   } catch (error) {
     console.error("Chatbot error:", error.message);
@@ -269,5 +312,93 @@ export const getTranscription = async (req, res) => {
       message: "Failed to get transcription",
       error: error.message,
     });
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Chat session persistence (history + per-message likes)
+// ---------------------------------------------------------------------------
+
+// GET /api/chatbot/session/:courseId/:lectureId — the signed-in user's saved
+// conversation for a lecture (empty array if none yet).
+export const getSession = async (req, res) => {
+  try {
+    const { courseId, lectureId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(courseId)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid course ID format" });
+    }
+    const session = await ChatSession.findOne({
+      userId: req.userId,
+      courseId,
+      lectureId: lectureId || "default",
+    }).lean();
+
+    return res.json({
+      success: true,
+      sessionId: session?._id || null,
+      messages: session?.messages || [],
+    });
+  } catch (error) {
+    console.error("Get chat session error:", error.message);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to load chat history" });
+  }
+};
+
+// POST /api/chatbot/session/like  { sessionId, messageId, liked }
+// Toggles a student "like" on a specific assistant message.
+export const likeMessage = async (req, res) => {
+  try {
+    const { sessionId, messageId, liked } = req.body;
+    if (
+      !mongoose.Types.ObjectId.isValid(sessionId) ||
+      !mongoose.Types.ObjectId.isValid(messageId)
+    ) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid session or message ID" });
+    }
+    const result = await ChatSession.updateOne(
+      { _id: sessionId, userId: req.userId, "messages._id": messageId },
+      { $set: { "messages.$.liked": Boolean(liked) } }
+    );
+    if (result.matchedCount === 0) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Message not found" });
+    }
+    return res.json({ success: true, liked: Boolean(liked) });
+  } catch (error) {
+    console.error("Like message error:", error.message);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to update like" });
+  }
+};
+
+// DELETE /api/chatbot/session/:courseId/:lectureId — clear a lecture's history
+// (backs the "Reset" action in the chat panel).
+export const clearSession = async (req, res) => {
+  try {
+    const { courseId, lectureId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(courseId)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid course ID format" });
+    }
+    await ChatSession.deleteOne({
+      userId: req.userId,
+      courseId,
+      lectureId: lectureId || "default",
+    });
+    return res.json({ success: true, message: "Chat history cleared" });
+  } catch (error) {
+    console.error("Clear chat session error:", error.message);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to clear chat history" });
   }
 };
