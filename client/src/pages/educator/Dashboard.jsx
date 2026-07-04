@@ -10,7 +10,7 @@ const Dashboard = () => {
   const [dashboardData, setDashboardData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
-  const { currency, backendUrl, getToken } = useContext(AppContext);
+  const { formatPrice, backendUrl, getToken } = useContext(AppContext);
   const { isSignedIn, isLoaded } = useAuth();
   const navigate = useNavigate();
 
@@ -89,6 +89,16 @@ const Dashboard = () => {
   const enrolledCount = dashboardData.enrolledStudentsData?.length ?? 0;
   const totalCourses = dashboardData.totalCourses ?? 0;
   const totalEarnings = dashboardData.totalEarnings ?? 0;
+  // Live aggregates from the backend. Fall back to derived values so older
+  // API responses (before these fields existed) still render sensibly.
+  const activeStudents =
+    dashboardData.totalStudents ??
+    new Set(
+      (dashboardData.enrolledStudentsData ?? []).map(
+        (e) => e.student?._id ?? e.student?.name,
+      ),
+    ).size;
+  const publishedCourses = dashboardData.publishedCourses ?? totalCourses;
 
   return (
     <div className="max-w-7xl mx-auto">
@@ -109,13 +119,13 @@ const Dashboard = () => {
           <div className="flex items-start justify-between">
             <div>
               <p className="text-sm font-medium text-gray-500 mb-1">
-                Total Students
+                Total Active Students
               </p>
               <p className="text-3xl font-semibold text-gray-900">
-                {enrolledCount}
+                {activeStudents}
               </p>
               <p className="text-xs text-green-600 mt-2">
-                ↑ Active enrollments
+                ↑ Unique enrolled learners
               </p>
             </div>
             <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center">
@@ -141,12 +151,19 @@ const Dashboard = () => {
           <div className="flex items-start justify-between">
             <div>
               <p className="text-sm font-medium text-gray-500 mb-1">
-                Active Courses
+                Course Catalog Performance
               </p>
               <p className="text-3xl font-semibold text-gray-900">
-                {totalCourses}
+                {publishedCourses}
+                <span className="text-lg font-medium text-gray-400">
+                  {" "}
+                  / {totalCourses}
+                </span>
               </p>
-              <p className="text-xs text-gray-500 mt-2">Published courses</p>
+              <p className="text-xs text-gray-500 mt-2">
+                Published of {totalCourses} total course
+                {totalCourses !== 1 ? "s" : ""}
+              </p>
             </div>
             <div className="w-12 h-12 bg-purple-50 rounded-lg flex items-center justify-center">
               <svg
@@ -174,8 +191,7 @@ const Dashboard = () => {
                 Total Revenue
               </p>
               <p className="text-3xl font-semibold text-gray-900">
-                {currency}
-                {totalEarnings}
+                {formatPrice(totalEarnings)}
               </p>
               <p className="text-xs text-gray-500 mt-2">Lifetime earnings</p>
             </div>

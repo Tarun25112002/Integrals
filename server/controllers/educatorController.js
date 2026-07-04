@@ -20,9 +20,13 @@ export const addCourse = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid course data" });
     }
 
-    // Only accept whitelisted fields; ownership comes from the token
-    const price = Number(parsedCourseData.coursePrice);
-    const discount = Math.min(Math.max(Number(parsedCourseData.discount) || 0, 0), 100);
+    // Only accept whitelisted fields; ownership comes from the token.
+    // Free-tier courses are pinned to ₹0 and skip payment at checkout.
+    const isFree = Boolean(parsedCourseData.isFree);
+    const price = isFree ? 0 : Number(parsedCourseData.coursePrice);
+    const discount = isFree
+      ? 0
+      : Math.min(Math.max(Number(parsedCourseData.discount) || 0, 0), 100);
     if (
       typeof parsedCourseData.courseTitle !== "string" ||
       !parsedCourseData.courseTitle.trim() ||
@@ -45,6 +49,7 @@ export const addCourse = async (req, res) => {
       courseTitle: parsedCourseData.courseTitle.trim(),
       courseDescription: parsedCourseData.courseDescription,
       coursePrice: price,
+      isFree,
       discount,
       courseContent: Array.isArray(parsedCourseData.courseContent)
         ? parsedCourseData.courseContent
@@ -83,6 +88,7 @@ export const educatorDashboardData = async (req, res) => {
     const educator = req.auth().userId;
     const courses = await Course.find({ educator });
     const totalCourses = courses.length;
+    const publishedCourses = courses.filter((c) => c.isPublished).length;
     const courseIds = courses.map((course) => course._id);
     const purchases = await Purchase.find({
       courseId: { $in: courseIds },
@@ -93,10 +99,12 @@ export const educatorDashboardData = async (req, res) => {
       0,
     );
 
-    // Batch fetch all enrolled students instead of N+1 queries
+    // Batch fetch all enrolled students instead of N+1 queries.
+    // Dedupe across courses so a student enrolled in several courses counts once.
     const allStudentIds = [
-      ...new Set(courses.flatMap((c) => c.enrolledStudents)),
+      ...new Set(courses.flatMap((c) => c.enrolledStudents.map(String))),
     ];
+    const totalStudents = allStudentIds.length;
     const students = await User.find(
       { _id: { $in: allStudentIds } },
       "name imageUrl",
@@ -120,6 +128,8 @@ export const educatorDashboardData = async (req, res) => {
       dashboardData: {
         totalEarnings,
         totalCourses,
+        publishedCourses,
+        totalStudents,
         enrolledStudentsData,
       },
     });
@@ -184,14 +194,26 @@ export const updateCourse = async (req, res) => {
     if (typeof parsedCourseData.courseDescription === "string") {
       updates.courseDescription = parsedCourseData.courseDescription;
     }
+    // A course is free either via the explicit toggle or an incoming ₹0 price.
+    const willBeFree =
+      parsedCourseData.isFree !== undefined
+        ? Boolean(parsedCourseData.isFree)
+        : Number(parsedCourseData.coursePrice) === 0;
+    if (parsedCourseData.isFree !== undefined) {
+      updates.isFree = Boolean(parsedCourseData.isFree);
+    }
     if (parsedCourseData.coursePrice !== undefined) {
-      const price = Number(parsedCourseData.coursePrice);
-      if (isNaN(price) || price <= 0) {
+      const price = willBeFree ? 0 : Number(parsedCourseData.coursePrice);
+      if (isNaN(price) || price < 0 || (!willBeFree && price === 0)) {
         return res.json({ success: false, message: "Invalid price" });
       }
       updates.coursePrice = price;
     }
-    if (parsedCourseData.discount !== undefined) {
+    if (willBeFree) {
+      updates.coursePrice = 0;
+      updates.discount = 0;
+    }
+    if (!willBeFree && parsedCourseData.discount !== undefined) {
       const discount = Math.min(
         Math.max(Number(parsedCourseData.discount) || 0, 0),
         100,

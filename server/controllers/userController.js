@@ -65,6 +65,36 @@ export const purchaseCourse = async (req, res) => {
       ).toFixed(2),
     );
 
+    // Free tier: no payment intent. Enroll the student immediately and record a
+    // completed ₹0 purchase so revenue/enrollment aggregates stay consistent.
+    if (courseData.isFree || finalAmount <= 0) {
+      await Purchase.create({
+        courseId: courseData._id,
+        userId,
+        amount: 0,
+        status: "completed",
+      });
+
+      if (!courseData.enrolledStudents.some((s) => s.toString() === userId)) {
+        courseData.enrolledStudents.push(userId);
+        await courseData.save();
+      }
+      if (
+        !userData.enrolledCourses.some((c) => c.toString() === courseId)
+      ) {
+        userData.enrolledCourses.push(courseData._id);
+        await userData.save();
+      }
+
+      const frontendUrl = origin || process.env.FRONTEND_URL || "";
+      return res.json({
+        success: true,
+        free: true,
+        message: "Enrolled successfully",
+        url: `${frontendUrl}/my-enrollments`,
+      });
+    }
+
     const newPurchase = await Purchase.create({
       courseId: courseData._id,
       userId,

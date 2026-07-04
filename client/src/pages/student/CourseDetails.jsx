@@ -26,6 +26,9 @@ function CourseDetails() {
     backendUrl,
     userData,
     getToken,
+    navigate,
+    fetchUserData,
+    fetchUserEnrolledCourses,
   } = useContext(AppContext);
 
   // Robust URL parsing helpers - moved outside useEffect
@@ -100,6 +103,14 @@ function CourseDetails() {
       );
 
       if (data.success) {
+        // Free courses enroll instantly on the server — no Stripe redirect.
+        if (data.free) {
+          toast.success(data.message || "Enrolled successfully");
+          await Promise.all([fetchUserData(), fetchUserEnrolledCourses()]);
+          setIsAlreadyEnrolled(true);
+          navigate("/my-enrollments");
+          return;
+        }
         const redirectUrl = data.url || data.session_url;
         if (redirectUrl) {
           window.location.replace(redirectUrl);
@@ -133,6 +144,13 @@ function CourseDetails() {
       setIsAlreadyEnrolled(userData.enrolledCourses.includes(courseData._id));
     }
   }, [userData, courseData]);
+
+  const isFreeCourse =
+    !!courseData &&
+    (courseData.isFree ||
+      courseData.coursePrice -
+        (courseData.discount * courseData.coursePrice) / 100 <=
+        0);
 
   return courseData ? (
     <>
@@ -525,20 +543,28 @@ function CourseDetails() {
           <div className="bg-white/70 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200 p-6 hover:bg-sky-50 hover:border-sky-200 transition-all duration-300">
             <div className="text-center mb-6">
               <div className="flex items-center justify-center gap-2 mb-2">
-                <span className="text-3xl font-bold text-gray-900">
-                  {formatPrice(
-                    courseData.coursePrice -
-                      (courseData.discount * courseData.coursePrice) / 100,
-                  )}
-                </span>
-                {courseData.discount > 0 && (
-                  <span className="text-lg text-gray-500 line-through">
-                    {formatPrice(courseData.coursePrice)}
-                  </span>
+                {isFreeCourse ? (
+                  <span className="text-3xl font-bold text-green-600">Free</span>
+                ) : (
+                  <>
+                    <span className="text-3xl font-bold text-gray-900">
+                      {formatPrice(
+                        courseData.coursePrice -
+                          (courseData.discount * courseData.coursePrice) / 100,
+                      )}
+                    </span>
+                    {courseData.discount > 0 && (
+                      <span className="text-lg text-gray-500 line-through">
+                        {formatPrice(courseData.coursePrice)}
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
               <p className="text-sm text-gray-600">
-                One-time payment • Lifetime access
+                {isFreeCourse
+                  ? "Free forever • Lifetime access"
+                  : "One-time payment • Lifetime access"}
               </p>
             </div>
 
@@ -638,7 +664,11 @@ function CourseDetails() {
               onClick={enrollCourse}
               className="cursor-pointer w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg transition-colors duration-200 shadow-md hover:shadow-lg"
             >
-              {isAlreadyEnrolled ? "Already Enrolled" : "Enroll Now"}
+              {isAlreadyEnrolled
+                ? "Already Enrolled"
+                : isFreeCourse
+                  ? "Enroll for Free"
+                  : "Enroll Now"}
             </button>
 
             {/* Money Back Guarantee */}
