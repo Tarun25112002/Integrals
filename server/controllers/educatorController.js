@@ -1,30 +1,7 @@
-import { clerkClient } from "@clerk/express";
 import Course from "../models/Course.js";
 import cloudinary from "../configs/cloudinary.js";
 import Purchase from "../models/Purchase.js";
 import User from "../models/User.js";
-
-export const updateRoleToEducator = async (req, res) => {
-  try {
-    const userId = req.auth?.()?.userId;
-    if (!userId) {
-      return res.json({ success: false, message: "Please sign in first" });
-    }
-    await clerkClient.users.updateUserMetadata(userId, {
-      publicMetadata: { role: "educator" },
-    });
-    res.json({
-      success: true,
-      message: "Role updated to educator successfully",
-    });
-  } catch (error) {
-    res.json({
-      success: false,
-      message: "Error updating role",
-      error: error.message,
-    });
-  }
-};
 
 export const addCourse = async (req, res) => {
   try {
@@ -32,35 +9,58 @@ export const addCourse = async (req, res) => {
     const imageFile = req.file;
     const educatorId = req.auth().userId;
 
-    console.log(
-      "File received:",
-      imageFile ? imageFile.originalname : "No file",
-    );
-
     if (!imageFile) {
       return res.json({ success: false, message: "Thumbnail Not Attached" });
     }
 
-    const parsedCourseData = JSON.parse(courseData);
-    parsedCourseData.educator = educatorId;
+    let parsedCourseData;
+    try {
+      parsedCourseData = JSON.parse(courseData);
+    } catch {
+      return res.status(400).json({ success: false, message: "Invalid course data" });
+    }
 
-    // Upload image to Cloudinary
-    console.log("Uploading to Cloudinary...");
-    console.log("Cloudinary config check:", {
-      hasApiKey: !!process.env.CLOUDINARY_API_KEY,
-      hasApiSecret: !!process.env.CLOUDINARY_API_SECRET,
-      hasCloudName: !!process.env.CLOUDINARY_NAME,
-    });
+    // Only accept whitelisted fields; ownership comes from the token.
+    // Free-tier courses are pinned to ₹0 and skip payment at checkout.
+    const isFree = Boolean(parsedCourseData.isFree);
+    const price = isFree ? 0 : Number(parsedCourseData.coursePrice);
+    const discount = isFree
+      ? 0
+      : Math.min(Math.max(Number(parsedCourseData.discount) || 0, 0), 100);
+    if (
+      typeof parsedCourseData.courseTitle !== "string" ||
+      !parsedCourseData.courseTitle.trim() ||
+      typeof parsedCourseData.courseDescription !== "string" ||
+      !parsedCourseData.courseDescription.trim() ||
+      isNaN(price) ||
+      price < 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Course title, description and a valid price are required",
+      });
+    }
 
     const imageUpload = await cloudinary.uploader.upload(imageFile.path, {
       folder: "course-thumbnails",
     });
 
-    console.log("Upload successful:", imageUpload.secure_url);
-
-    // Create course with thumbnail URL
-    parsedCourseData.courseThumbnail = imageUpload.secure_url;
-    const newCourse = await Course.create(parsedCourseData);
+    const newCourse = await Course.create({
+      courseTitle: parsedCourseData.courseTitle.trim(),
+      courseDescription: parsedCourseData.courseDescription,
+      coursePrice: price,
+      isFree,
+      discount,
+      courseContent: Array.isArray(parsedCourseData.courseContent)
+        ? parsedCourseData.courseContent
+        : [],
+      isPublished:
+        parsedCourseData.isPublished !== undefined
+          ? Boolean(parsedCourseData.isPublished)
+          : true,
+      educator: educatorId,
+      courseThumbnail: imageUpload.secure_url,
+    });
 
     res.json({
       success: true,
@@ -69,7 +69,7 @@ export const addCourse = async (req, res) => {
     });
   } catch (error) {
     console.error("Error adding course:", error);
-    res.json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: "Failed to add course" });
   }
 };
 
@@ -88,6 +88,7 @@ export const educatorDashboardData = async (req, res) => {
     const educator = req.auth().userId;
     const courses = await Course.find({ educator });
     const totalCourses = courses.length;
+    const publishedCourses = courses.filter((c) => c.isPublished).length;
     const courseIds = courses.map((course) => course._id);
     const purchases = await Purchase.find({
       courseId: { $in: courseIds },
@@ -98,10 +99,12 @@ export const educatorDashboardData = async (req, res) => {
       0,
     );
 
-    // Batch fetch all enrolled students instead of N+1 queries
+    // Batch fetch all enrolled students instead of N+1 queries.
+    // Dedupe across courses so a student enrolled in several courses counts once.
     const allStudentIds = [
-      ...new Set(courses.flatMap((c) => c.enrolledStudents)),
+      ...new Set(courses.flatMap((c) => c.enrolledStudents.map(String))),
     ];
+    const totalStudents = allStudentIds.length;
     const students = await User.find(
       { _id: { $in: allStudentIds } },
       "name imageUrl",
@@ -125,6 +128,8 @@ export const educatorDashboardData = async (req, res) => {
       dashboardData: {
         totalEarnings,
         totalCourses,
+        publishedCourses,
+        totalStudents,
         enrolledStudentsData,
       },
     });
@@ -189,14 +194,26 @@ export const updateCourse = async (req, res) => {
     if (typeof parsedCourseData.courseDescription === "string") {
       updates.courseDescription = parsedCourseData.courseDescription;
     }
+    // A course is free either via the explicit toggle or an incoming ₹0 price.
+    const willBeFree =
+      parsedCourseData.isFree !== undefined
+        ? Boolean(parsedCourseData.isFree)
+        : Number(parsedCourseData.coursePrice) === 0;
+    if (parsedCourseData.isFree !== undefined) {
+      updates.isFree = Boolean(parsedCourseData.isFree);
+    }
     if (parsedCourseData.coursePrice !== undefined) {
-      const price = Number(parsedCourseData.coursePrice);
-      if (isNaN(price) || price <= 0) {
+      const price = willBeFree ? 0 : Number(parsedCourseData.coursePrice);
+      if (isNaN(price) || price < 0 || (!willBeFree && price === 0)) {
         return res.json({ success: false, message: "Invalid price" });
       }
       updates.coursePrice = price;
     }
-    if (parsedCourseData.discount !== undefined) {
+    if (willBeFree) {
+      updates.coursePrice = 0;
+      updates.discount = 0;
+    }
+    if (!willBeFree && parsedCourseData.discount !== undefined) {
       const discount = Math.min(
         Math.max(Number(parsedCourseData.discount) || 0, 0),
         100,

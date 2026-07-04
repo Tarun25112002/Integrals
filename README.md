@@ -209,6 +209,19 @@ A full-stack e-learning platform built with the MERN stack, enabling educators t
 | `STRIPE_WEBHOOK_SECRET`  | Stripe webhook secret        | ✅       |
 | `CURRENCY`               | Default currency (e.g., USD) | ✅       |
 | `PORT`                   | Server port (default: 5000)  | ❌       |
+| `GEMINI_API_KEY`         | Google Gemini API key (AI/RAG features) | ✅ |
+| `GROQ_API_KEY`           | Groq API key (AI fallback provider)     | ❌ |
+| `GEMINI_MODELS`          | Comma-separated Gemini fallback chain   | ❌ |
+| `GROQ_MODELS`            | Comma-separated Groq fallback chain     | ❌ |
+| `GEMINI_EMBEDDING_MODEL` | Embedding model (default: gemini-embedding-001) | ❌ |
+| `RAG_EMBED_DIMENSIONS`   | Embedding vector size (default: 768)    | ❌ |
+| `RAG_EMBED_RPM`          | Embedding requests/minute cap (default: 60) | ❌ |
+| `RAG_MODEL_RPM`          | JSON of per-model RPM overrides         | ❌ |
+| `RAG_VECTOR_BACKEND`     | `auto` \| `mongo` \| `pinecone` (default: auto) | ❌ |
+| `PINECONE_API_KEY`       | Pinecone API key (optional vector DB)   | ❌ |
+| `PINECONE_INDEX`         | Pinecone index name                     | ❌ |
+
+See `server/.env.example` for a complete annotated template.
 
 ### Client Environment Variables
 
@@ -217,6 +230,19 @@ A full-stack e-learning platform built with the MERN stack, enabling educators t
 | `VITE_CLERK_PUBLISHABLE_KEY` | Clerk publishable key     | ✅       |
 | `VITE_CURRENCY`              | Currency symbol (e.g., $) | ✅       |
 | `VITE_BACKEND_URL`           | Backend API URL           | ✅       |
+
+## 🤖 AI & RAG Pipeline
+
+The platform includes a Retrieval-Augmented Generation (RAG) pipeline built on free-tier AI models:
+
+- **YouTube Video RAG** — Educators can auto-fetch transcripts for lecture videos ("Transcripts" in My Courses). Captions are pulled from YouTube when available; videos without captions are transcribed by Gemini's video understanding. Transcripts are chunked (with timestamps), embedded, and indexed so students get answers grounded strictly in the video content.
+- **Document RAG** — Educators upload PDF/DOC/DOCX/TXT course materials ("Materials" in My Courses). Files are parsed, chunked, and embedded into the vector store; the student chatbot retrieves from both the current lecture's transcript and course documents, and cites its sources.
+- **AI Study Notes** — Students generate structured Markdown notes (key concepts, definitions, revision questions) from any lecture transcript or uploaded document via the "Notes" button in the player. Notes are cached per source and downloadable as `.md`.
+- **Model chaining & fallback** — Generation walks a configurable chain of free Gemini models and falls back to Groq (Llama) automatically when a model errors or hits its quota. A rate-limited model is put on cooldown and skipped until it recovers.
+- **Rate-limit protection** — Every model has a requests-per-minute token bucket, all calls retry with exponential backoff + jitter (honoring the API's suggested retry delay), and AI endpoints are throttled per user so the free-tier caps are never bombarded.
+- **Vector store** — Uses MongoDB out of the box (no extra infrastructure). Set `PINECONE_API_KEY` + `PINECONE_INDEX` to switch to Pinecone automatically.
+
+RAG endpoints live under `/api/rag` (see `server/routes/ragRoutes.js`); the student Q&A endpoint is `/api/chatbot/ask`.
 
 ## 📚 API Documentation
 

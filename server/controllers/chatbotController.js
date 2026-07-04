@@ -1,113 +1,76 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
 import mongoose from "mongoose";
 import Transcription from "../models/Transcription.js";
 import Course from "../models/Course.js";
+import ChatSession from "../models/ChatSession.js";
+import { retrieveContext, formatContext } from "../services/rag/retrieve.js";
+import { generateText, ModelChainError } from "../services/rag/modelChain.js";
+import {
+  ingestManualTranscription,
+  ingestLectureVideo,
+} from "../services/rag/ingest.js";
 
-// Initialize Gemini AI - handle missing API key gracefully
-let genAI = null;
-try {
-  if (process.env.GEMINI_API_KEY) {
-    genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    console.log("✓ Gemini AI initialized successfully");
-  } else {
-    console.warn(
-      "⚠ Warning: GEMINI_API_KEY not found in environment variables"
-    );
-  }
-} catch (err) {
-  console.error("✗ Failed to initialize Gemini AI:", err.message);
-}
+// Lectures currently being auto-ingested (fire-and-forget), so concurrent
+// questions don't kick off duplicate transcription jobs.
+const ingestInFlight = new Set();
 
-// Helper: chunk text for RAG
-const chunkText = (text, size = 1200, overlap = 100) => {
-  if (!text) return [];
-  const chunks = [];
-  let i = 0;
-  while (i < text.length) {
-    const end = Math.min(text.length, i + size);
-    chunks.push(text.slice(i, end));
-    i = end - overlap;
-    if (i <= 0) i = end;
-  }
-  return chunks;
+// When a student asks about a lecture that has no transcript yet, start
+// ingesting it in the background so the next question has real context.
+const autoIngestInBackground = (course, lectureId) => {
+  const key = `${course._id}:${lectureId}`;
+  if (ingestInFlight.has(key)) return;
+  ingestInFlight.add(key);
+  ingestLectureVideo({ course, lectureId })
+    .then((r) =>
+      console.log(
+        `[chatbot] auto-ingested ${key}: ${r.chunkCount} chunks (${r.source})`
+      )
+    )
+    .catch((err) =>
+      console.warn(`[chatbot] auto-ingest failed for ${key}: ${err.message}`)
+    )
+    .finally(() => ingestInFlight.delete(key));
 };
 
-// Helper: score chunks by relevance to question
-const rankChunks = (chunks, question) => {
-  const terms = (question || "")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
-
-  return chunks
-    .map((chunk, idx) => {
-      const words = chunk.toLowerCase().split(/[^a-z0-9]+/);
-      let score = 0;
-      terms.forEach((term) => {
-        if (words.includes(term)) score += 1;
-      });
-      return { chunk, score, idx };
-    })
-    .sort((a, b) => b.score - a.score || a.idx - b.idx);
-};
-
-// Main: Ask a question about video content
+// Main: Ask a question about video/course content (RAG-powered).
+// Retrieval pulls the most relevant chunks from the current lecture's
+// transcript and the course's uploaded documents; generation runs through the
+// Gemini -> Groq fallback chain with built-in throttling and backoff.
 export const askQuestion = async (req, res) => {
   try {
-    console.log("\n=== Chatbot Request ===");
-    console.log("CourseId:", req.body.courseId);
-    console.log("LectureId:", req.body.lectureId);
-    console.log("Question:", req.body.question?.slice(0, 100));
-
     const { courseId, lectureId, question, conversationHistory } = req.body;
 
-    // Validate required fields
     if (!courseId || !lectureId || !question) {
-      console.log("✗ Missing required fields");
       return res.status(400).json({
         success: false,
         message: "Missing required fields: courseId, lectureId, or question",
       });
     }
 
-    // Validate courseId format
     if (!mongoose.Types.ObjectId.isValid(courseId)) {
-      console.log("✗ Invalid courseId format:", courseId);
       return res.status(400).json({
         success: false,
         message: "Invalid course ID format",
       });
     }
 
-    // Check if Gemini is initialized
-    if (!genAI) {
-      console.error("✗ Gemini AI not initialized");
-      return res.status(500).json({
-        success: false,
-        message: "AI service not configured. Please check GEMINI_API_KEY.",
-      });
-    }
-
-    // Find the course
-    console.log("→ Finding course...");
     const course = await Course.findById(courseId);
     if (!course) {
-      console.log("✗ Course not found");
       return res.status(404).json({
         success: false,
         message: "Course not found",
       });
     }
-    console.log("✓ Course found:", course.courseTitle);
 
-    // Find lecture details
+    // Find lecture details for context
     let lectureTitle = "General";
     let chapterTitle = "Course Content";
+    const effectiveLectureId =
+      lectureId && lectureId !== "default" ? lectureId : null;
 
-    if (lectureId && lectureId !== "default") {
+    if (effectiveLectureId) {
       for (const chapter of course.courseContent || []) {
         const lecture = (chapter.chapterContent || []).find(
-          (l) => l.lectureId === lectureId
+          (l) => l.lectureId === effectiveLectureId
         );
         if (lecture) {
           lectureTitle = lecture.lectureTitle || "Lecture";
@@ -116,35 +79,25 @@ export const askQuestion = async (req, res) => {
         }
       }
     }
-    console.log("→ Lecture:", lectureTitle, "| Chapter:", chapterTitle);
 
-    // Try to get transcription (optional)
-    let transcription = null;
-    let ragContent = "";
+    // RAG retrieval: current lecture transcript + course documents
+    const { hits, hasTranscript, usedVectorSearch } = await retrieveContext({
+      courseId,
+      lectureId: effectiveLectureId,
+      question,
+    });
+    const { contextText, sources } = formatContext(hits);
 
-    try {
-      if (lectureId && lectureId !== "default") {
-        transcription = await Transcription.findOne({
-          courseId: new mongoose.Types.ObjectId(courseId),
-          lectureId,
-        });
-
-        if (transcription?.content) {
-          console.log(
-            "✓ Transcription found, length:",
-            transcription.content.length
-          );
-          const chunks = chunkText(transcription.content);
-          const ranked = rankChunks(chunks, question);
-          const topChunks = ranked.slice(0, 3).map((c) => c.chunk.trim());
-          ragContent = topChunks.join("\n\n---\n\n");
-        } else {
-          console.log("→ No transcription for this lecture");
-        }
-      }
-    } catch (err) {
-      console.log("→ Transcription lookup skipped:", err.message);
+    // No transcript yet for this lecture: answer from whatever we have now,
+    // and transcribe the video in the background for future questions.
+    const transcriptPreparing = Boolean(effectiveLectureId && !hasTranscript);
+    if (transcriptPreparing) {
+      autoIngestInBackground(course, effectiveLectureId);
     }
+
+    console.log(
+      `[chatbot] course=${course.courseTitle} lecture=${lectureTitle} hits=${hits.length} vector=${usedVectorSearch} preparing=${transcriptPreparing}`
+    );
 
     // Build conversation context
     let conversationContext = "";
@@ -155,10 +108,12 @@ export const askQuestion = async (req, res) => {
         .join("\n");
     }
 
-    // Build the prompt
-    const prompt = `You are an AI tutor helping a student with an online course.
+    const system = `You are an AI tutor helping a student with an online course.
+Answer STRICTLY based on the provided course material excerpts. If the answer
+is not in the excerpts, say you don't have that information in the course
+material and give only brief general guidance clearly labeled as such.`;
 
-COURSE INFORMATION:
+    const prompt = `COURSE INFORMATION:
 - Course: ${course.courseTitle}
 - Chapter: ${chapterTitle}
 - Lecture: ${lectureTitle}
@@ -167,9 +122,9 @@ COURSE INFORMATION:
       .slice(0, 500)}
 
 ${
-  ragContent
-    ? `VIDEO TRANSCRIPT EXCERPTS:\n${ragContent}\n`
-    : "Note: No transcript available for this video. Answer based on course context and general knowledge."
+  contextText
+    ? `COURSE MATERIAL EXCERPTS (video transcript & documents):\n${contextText}\n`
+    : "Note: No transcript or documents are available for this lecture. Say so if asked about specifics, and answer from the course context only."
 }
 
 ${conversationContext ? `RECENT CONVERSATION:\n${conversationContext}\n` : ""}
@@ -177,88 +132,98 @@ ${conversationContext ? `RECENT CONVERSATION:\n${conversationContext}\n` : ""}
 STUDENT'S QUESTION: ${question}
 
 INSTRUCTIONS:
-- Answer based on the course content and transcript if available
+- Ground your answer in the excerpts above; cite timestamps like [mm:ss] when they appear in the transcript excerpts
 - Be helpful, clear, and educational
 - Use bullet points for lists
-- If asked for summary, give 3-5 key points
-- If asked for practice questions, create 3-5 relevant questions
-- Be honest if you don't have specific information
+- If asked for a summary, give 3-5 key points
+- If asked for practice questions, create 3-5 relevant questions from the material
+- Be honest if the material doesn't cover something
 
 FORMAT:
 - Respond in GitHub-flavored Markdown
 - Use short headings (e.g., "## Summary", "## Key Concepts") when helpful
-- Use fenced code blocks with a language tag for code (example: three backticks + js)
+- Use fenced code blocks with a language tag for code
 - Use tables when comparing items
 - Do not include raw HTML
 
 YOUR RESPONSE:`;
 
-    const modelName = process.env.GEMINI_MODEL || "gemini-flash-latest";
-    console.log("→ Calling Gemini API...", modelName);
+    const { text: answer, provider, model } = await generateText({
+      prompt,
+      system,
+      temperature: 0.4,
+      maxOutputTokens: 4096,
+    });
 
-    // Call Gemini - configurable model name
-    const model = genAI.getGenerativeModel({ model: modelName });
-    const result = await model.generateContent(prompt);
-    const response = result.response;
-    const answer = response.text();
-
-    console.log("✓ Gemini response received, length:", answer?.length || 0);
-
-    // Create a markdown-friendly version of the answer.
-    // - convert common bullet characters to '-' for markdown lists
-    // - normalize newlines and ensure paragraphs are separated
-    const raw =
-      answer ||
-      "I apologize, but I couldn't generate a response. Please try again.";
-    let answerMarkdown = String(raw).replace(/\r\n/g, "\n");
+    // Markdown-friendly cleanup
+    let answerMarkdown = String(answer).replace(/\r\n/g, "\n");
     answerMarkdown = answerMarkdown.replace(/•\s*/g, "- ");
-    // Collapse excessive blank lines
-    answerMarkdown = answerMarkdown.replace(/\n{3,}/g, "\n\n");
-    // Convert single newlines into paragraph breaks except when they appear inside lists or code blocks
-    answerMarkdown = answerMarkdown.replace(
-      /([^\n])\n(?!\n|\s*[-*0-9]+\.)/g,
-      "$1\n\n"
-    );
-    answerMarkdown = answerMarkdown.trim();
+    answerMarkdown = answerMarkdown.replace(/\n{3,}/g, "\n\n").trim();
+
+    // Persist the exchange to the user's chat session for this lecture. Kept
+    // best-effort so a DB hiccup never blocks the AI answer from returning.
+    let sessionId = null;
+    let assistantMessageId = null;
+    try {
+      const userId = req.userId || req.auth()?.userId;
+      if (userId) {
+        const sessionLectureId = effectiveLectureId || "default";
+        const session = await ChatSession.findOneAndUpdate(
+          { userId, courseId, lectureId: sessionLectureId },
+          {
+            $setOnInsert: {
+              userId,
+              courseId,
+              lectureId: sessionLectureId,
+            },
+            $set: { title: lectureTitle },
+            $push: {
+              messages: {
+                $each: [
+                  { role: "user", content: question },
+                  {
+                    role: "assistant",
+                    content: answerMarkdown,
+                    sources: Array.isArray(sources) ? sources : [],
+                    model: `${provider}/${model}`,
+                  },
+                ],
+              },
+            },
+          },
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        );
+        sessionId = session._id;
+        assistantMessageId = session.messages[session.messages.length - 1]?._id;
+      }
+    } catch (persistError) {
+      console.warn(`[chatbot] failed to persist session: ${persistError.message}`);
+    }
 
     return res.json({
       success: true,
-      answer: raw,
+      answer,
       answerMarkdown,
-      hasTranscription: !!transcription?.content,
+      hasTranscription: hasTranscript,
+      transcriptPreparing,
+      sources,
+      model: `${provider}/${model}`,
+      sessionId,
+      assistantMessageId,
     });
   } catch (error) {
-    console.error("\n=== Chatbot Error ===");
-    console.error("Error:", error.message);
-    console.error("Stack:", error.stack);
+    console.error("Chatbot error:", error.message);
 
-    // Handle Gemini quota / rate limit errors
-    const message = String(error?.message || "");
-    const isRateLimited =
-      message.includes("[429") ||
-      message.toLowerCase().includes("too many requests") ||
-      message.toLowerCase().includes("quota");
-    if (isRateLimited) {
-      // Try to extract RetryInfo delay from message: "Please retry in 57.6s" or "retryDelay":"57s"
-      let retryAfterSeconds = null;
-      const retryInMatch = message.match(/Please\s+retry\s+in\s+([0-9.]+)s/i);
-      if (retryInMatch?.[1])
-        retryAfterSeconds = Math.ceil(Number(retryInMatch[1]));
-      const retryDelayMatch = message.match(/"retryDelay"\s*:\s*"(\d+)s"/i);
-      if (!retryAfterSeconds && retryDelayMatch?.[1]) {
-        retryAfterSeconds = Number(retryDelayMatch[1]);
+    if (error instanceof ModelChainError || error.isModelChainError) {
+      if (error.retryAfterSeconds) {
+        res.set("Retry-After", String(error.retryAfterSeconds));
       }
-
-      if (retryAfterSeconds) {
-        res.set("Retry-After", String(retryAfterSeconds));
-      }
-
       return res.status(429).json({
         success: false,
-        message: retryAfterSeconds
-          ? `AI is rate-limited. Please try again in ${retryAfterSeconds}s.`
+        message: error.retryAfterSeconds
+          ? `AI is rate-limited. Please try again in ${error.retryAfterSeconds}s.`
           : "AI is rate-limited. Please try again shortly.",
-        retryAfterSeconds,
+        retryAfterSeconds: error.retryAfterSeconds || null,
         error: error.message,
       });
     }
@@ -271,7 +236,8 @@ YOUR RESPONSE:`;
   }
 };
 
-// Store transcription for a lecture
+// Store transcription for a lecture (manual educator flow). Also embeds the
+// text into the vector store so it is retrievable semantically.
 export const storeTranscription = async (req, res) => {
   try {
     const { courseId, lectureId, content, language } = req.body;
@@ -309,6 +275,21 @@ export const storeTranscription = async (req, res) => {
       }
     }
 
+    // Embed into the vector store (falls back gracefully if unavailable)
+    let embeddedChunkCount = 0;
+    try {
+      embeddedChunkCount = await ingestManualTranscription({
+        courseId,
+        lectureId,
+        lectureTitle,
+        content,
+      });
+    } catch (embedError) {
+      console.warn(
+        `[chatbot] embedding manual transcription failed: ${embedError.message}`
+      );
+    }
+
     const transcription = await Transcription.findOneAndUpdate(
       { courseId, lectureId },
       {
@@ -317,6 +298,8 @@ export const storeTranscription = async (req, res) => {
         lectureTitle,
         content,
         language: language || "en",
+        source: "manual",
+        embeddedChunkCount,
       },
       { upsert: true, new: true }
     );
@@ -362,5 +345,93 @@ export const getTranscription = async (req, res) => {
       message: "Failed to get transcription",
       error: error.message,
     });
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Chat session persistence (history + per-message likes)
+// ---------------------------------------------------------------------------
+
+// GET /api/chatbot/session/:courseId/:lectureId — the signed-in user's saved
+// conversation for a lecture (empty array if none yet).
+export const getSession = async (req, res) => {
+  try {
+    const { courseId, lectureId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(courseId)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid course ID format" });
+    }
+    const session = await ChatSession.findOne({
+      userId: req.userId,
+      courseId,
+      lectureId: lectureId || "default",
+    }).lean();
+
+    return res.json({
+      success: true,
+      sessionId: session?._id || null,
+      messages: session?.messages || [],
+    });
+  } catch (error) {
+    console.error("Get chat session error:", error.message);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to load chat history" });
+  }
+};
+
+// POST /api/chatbot/session/like  { sessionId, messageId, liked }
+// Toggles a student "like" on a specific assistant message.
+export const likeMessage = async (req, res) => {
+  try {
+    const { sessionId, messageId, liked } = req.body;
+    if (
+      !mongoose.Types.ObjectId.isValid(sessionId) ||
+      !mongoose.Types.ObjectId.isValid(messageId)
+    ) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid session or message ID" });
+    }
+    const result = await ChatSession.updateOne(
+      { _id: sessionId, userId: req.userId, "messages._id": messageId },
+      { $set: { "messages.$.liked": Boolean(liked) } }
+    );
+    if (result.matchedCount === 0) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Message not found" });
+    }
+    return res.json({ success: true, liked: Boolean(liked) });
+  } catch (error) {
+    console.error("Like message error:", error.message);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to update like" });
+  }
+};
+
+// DELETE /api/chatbot/session/:courseId/:lectureId — clear a lecture's history
+// (backs the "Reset" action in the chat panel).
+export const clearSession = async (req, res) => {
+  try {
+    const { courseId, lectureId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(courseId)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid course ID format" });
+    }
+    await ChatSession.deleteOne({
+      userId: req.userId,
+      courseId,
+      lectureId: lectureId || "default",
+    });
+    return res.json({ success: true, message: "Chat history cleared" });
+  } catch (error) {
+    console.error("Clear chat session error:", error.message);
+    return res
+      .status(500)
+      .json({ success: false, message: "Failed to clear chat history" });
   }
 };

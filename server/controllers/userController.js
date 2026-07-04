@@ -1,9 +1,11 @@
 // imports
+import mongoose from "mongoose";
 import User from "../models/User.js";
 import Course from "../models/Course.js";
 import Purchase from "../models/Purchase.js";
 import Stripe from "stripe";
 import CourseProgress from "../models/CourseProgress.js";
+import Review from "../models/Review.js";
 
 // Singleton Stripe instance
 const stripeInstance = new Stripe(process.env.STRIPE_SECRET_KEY);
@@ -41,10 +43,19 @@ export const purchaseCourse = async (req, res) => {
     const { courseId } = req.body;
     const { origin } = req.headers;
     const userId = req.auth().userId;
+    if (!mongoose.Types.ObjectId.isValid(courseId)) {
+      return res.status(400).json({ success: false, message: "Invalid course" });
+    }
     const userData = await User.findById(userId);
     const courseData = await Course.findById(courseId);
     if (!userData || !courseData) {
       return res.json({ success: false, message: "Data not found" });
+    }
+    if (userData.enrolledCourses.some((c) => c.toString() === courseId)) {
+      return res.json({
+        success: false,
+        message: "You are already enrolled in this course",
+      });
     }
 
     const finalAmount = Number(
@@ -53,6 +64,36 @@ export const purchaseCourse = async (req, res) => {
         (courseData.discount * courseData.coursePrice) / 100
       ).toFixed(2),
     );
+
+    // Free tier: no payment intent. Enroll the student immediately and record a
+    // completed ₹0 purchase so revenue/enrollment aggregates stay consistent.
+    if (courseData.isFree || finalAmount <= 0) {
+      await Purchase.create({
+        courseId: courseData._id,
+        userId,
+        amount: 0,
+        status: "completed",
+      });
+
+      if (!courseData.enrolledStudents.some((s) => s.toString() === userId)) {
+        courseData.enrolledStudents.push(userId);
+        await courseData.save();
+      }
+      if (
+        !userData.enrolledCourses.some((c) => c.toString() === courseId)
+      ) {
+        userData.enrolledCourses.push(courseData._id);
+        await userData.save();
+      }
+
+      const frontendUrl = origin || process.env.FRONTEND_URL || "";
+      return res.json({
+        success: true,
+        free: true,
+        message: "Enrolled successfully",
+        url: `${frontendUrl}/my-enrollments`,
+      });
+    }
 
     const newPurchase = await Purchase.create({
       courseId: courseData._id,
@@ -207,33 +248,135 @@ export const getUserAllCourseProgress = async (req, res) => {
     res.json({ success: false, message: error.message });
   }
 };
+// Adds/updates a rating with an optional written review. The review lives in
+// the Review collection; the numeric rating is mirrored onto
+// course.courseRatings so catalog cards can show averages without a join.
 export const addUserRating = async (req, res) => {
   const userId = req.auth().userId;
-  const { courseId, rating } = req.body;
-  if (!courseId || !userId || !rating || rating < 1 || rating > 5) {
-    return res.json({ success: false, message: "Invalid data provided" });
+  const { courseId, rating, review } = req.body;
+  const numericRating = Number(rating);
+  if (
+    !courseId ||
+    !mongoose.Types.ObjectId.isValid(courseId) ||
+    !Number.isInteger(numericRating) ||
+    numericRating < 1 ||
+    numericRating > 5
+  ) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Invalid data provided" });
   }
+  const comment =
+    typeof review === "string" ? review.trim().slice(0, 1000) : "";
   try {
     const course = await Course.findById(courseId);
     if (!course) {
       return res.json({ success: false, message: "Course not found" });
     }
     const user = await User.findById(userId);
-    if (!user || !user.enrolledCourses.includes(courseId)) {
-      return res.json({ success: false, message: "User not found" });
+    if (!user || !user.enrolledCourses.some((c) => c.toString() === courseId)) {
+      return res.json({
+        success: false,
+        message: "Only enrolled students can rate this course",
+      });
     }
+
+    await Review.findOneAndUpdate(
+      { courseId, userId },
+      { rating: numericRating, ...(comment !== "" && { comment }) },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+
     const existingRatingIndex = course.courseRatings.findIndex(
       (r) => r.userId === userId,
     );
     if (existingRatingIndex > -1) {
-      course.courseRatings[existingRatingIndex].rating = rating;
+      course.courseRatings[existingRatingIndex].rating = numericRating;
     } else {
-      course.courseRatings.push({ userId, rating });
+      course.courseRatings.push({ userId, rating: numericRating });
     }
     await course.save();
-    res.json({ success: true, message: "Rating added successfully" });
+    res.json({ success: true, message: "Thanks for your feedback!" });
   } catch (error) {
     res.json({ success: false, message: error.message });
+  }
+};
+
+// Aggregated learning stats for the signed-in student.
+export const getUserStats = async (req, res) => {
+  try {
+    const userId = req.auth().userId;
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    const enrolledIds = user.enrolledCourses || [];
+    const [progressDocs, courses, reviewsGiven] = await Promise.all([
+      CourseProgress.find({ userId }).lean(),
+      Course.find({ _id: { $in: enrolledIds } })
+        .select("courseContent courseTitle")
+        .lean(),
+      Review.countDocuments({ userId }),
+    ]);
+
+    // Duration lookup per lecture so watch time reflects real lecture lengths
+    const lectureDurations = new Map();
+    const lecturesPerCourse = new Map();
+    for (const course of courses) {
+      let count = 0;
+      for (const chapter of course.courseContent || []) {
+        for (const lecture of chapter.chapterContent || []) {
+          lectureDurations.set(
+            `${course._id}:${lecture.lectureId}`,
+            lecture.lectureDuration || 0,
+          );
+          count++;
+        }
+      }
+      lecturesPerCourse.set(course._id.toString(), count);
+    }
+
+    let lecturesCompleted = 0;
+    let watchMinutes = 0;
+    let completedCourses = 0;
+    let inProgressCourses = 0;
+    const lastActivityDates = [];
+
+    for (const progress of progressDocs) {
+      const completedList = progress.lecturesCompleted || [];
+      lecturesCompleted += completedList.length;
+      for (const lectureId of completedList) {
+        watchMinutes += lectureDurations.get(`${progress.courseId}:${lectureId}`) || 0;
+      }
+      const total = lecturesPerCourse.get(progress.courseId.toString()) || 0;
+      if (total > 0 && completedList.length >= total) {
+        completedCourses++;
+      } else if (completedList.length > 0) {
+        inProgressCourses++;
+      }
+      if (progress.updatedAt) lastActivityDates.push(progress.updatedAt);
+    }
+
+    const lastActivity = lastActivityDates.length
+      ? new Date(Math.max(...lastActivityDates.map((d) => new Date(d).getTime())))
+      : null;
+
+    res.json({
+      success: true,
+      stats: {
+        enrolledCourses: enrolledIds.length,
+        completedCourses,
+        inProgressCourses,
+        lecturesCompleted,
+        watchMinutes: Math.round(watchMinutes),
+        reviewsGiven,
+        lastActivity,
+        memberSince: user.createdAt,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Could not load stats" });
   }
 };
 
@@ -282,12 +425,12 @@ export const verifyStripePayment = async (req, res) => {
           .json({ success: false, message: "User or Course not found" });
       }
 
-      if (!courseData.enrolledStudents.includes(userData._id)) {
+      if (!courseData.enrolledStudents.some((s) => s.toString() === userData._id.toString())) {
         courseData.enrolledStudents.push(userData._id);
         await courseData.save();
       }
 
-      if (!userData.enrolledCourses.includes(courseData._id)) {
+      if (!userData.enrolledCourses.some((c) => c.toString() === courseData._id.toString())) {
         userData.enrolledCourses.push(courseData._id);
         await userData.save();
       }

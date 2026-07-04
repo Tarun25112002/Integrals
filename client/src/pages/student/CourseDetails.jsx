@@ -22,10 +22,13 @@ function CourseDetails() {
     calculateNoOfLectures,
     calculateCourseDuration,
     calculateChapterTime,
-    currency,
+    formatPrice,
     backendUrl,
     userData,
     getToken,
+    navigate,
+    fetchUserData,
+    fetchUserEnrolledCourses,
   } = useContext(AppContext);
 
   // Robust URL parsing helpers - moved outside useEffect
@@ -100,6 +103,14 @@ function CourseDetails() {
       );
 
       if (data.success) {
+        // Free courses enroll instantly on the server — no Stripe redirect.
+        if (data.free) {
+          toast.success(data.message || "Enrolled successfully");
+          await Promise.all([fetchUserData(), fetchUserEnrolledCourses()]);
+          setIsAlreadyEnrolled(true);
+          navigate("/my-enrollments");
+          return;
+        }
         const redirectUrl = data.url || data.session_url;
         if (redirectUrl) {
           window.location.replace(redirectUrl);
@@ -134,13 +145,20 @@ function CourseDetails() {
     }
   }, [userData, courseData]);
 
+  const isFreeCourse =
+    !!courseData &&
+    (courseData.isFree ||
+      courseData.coursePrice -
+        (courseData.discount * courseData.coursePrice) / 100 <=
+        0);
+
   return courseData ? (
     <>
       <div className="flex md:flex-row flex-col-reverse gap-10 relative items-start justify-between md:px-36 px-8 md:pt-30 pt-20 text-left">
-        <div className="absolute top-0 left-0 w-full h-[500px] z-0 bg-gradient-to-b from-cyan-100/70 to-transparent "></div>
+        <div className="absolute top-0 left-0 w-full h-[500px] z-0 bg-gradient-to-b from-cyan-100/70 dark:from-gray-900 to-transparent"></div>
         {/* left column */}
-        <div className="max-w-xl z-10 text-gray-500">
-          <h1 className="md:text-course-details-heading-large text-course-details-heading-small font-semibold text-gray-800">
+        <div className="max-w-xl z-10 text-gray-500 dark:text-gray-400">
+          <h1 className="md:text-course-details-heading-large text-course-details-heading-small font-semibold text-gray-800 dark:text-gray-100">
             {courseData.courseTitle}
           </h1>
           <p
@@ -156,7 +174,7 @@ function CourseDetails() {
             {/* Rating Section */}
             <div className="flex items-center gap-3">
               <Rating rating={calculateRating(courseData)} size="small" />
-              <span className="text-sm text-gray-600 bg-gray-100 px-2 py-1 rounded-full">
+              <span className="text-sm text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded-full">
                 {Array.isArray(courseData.courseRatings)
                   ? courseData.courseRatings.length
                   : 0}{" "}
@@ -167,10 +185,10 @@ function CourseDetails() {
               </span>
             </div>
             {/* Divider */}
-            <div className="hidden sm:block w-px h-6 bg-gray-300"></div>
+            <div className="hidden sm:block w-px h-6 bg-gray-300 dark:bg-gray-600"></div>
             <div className="flex items-center gap-2">
               <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-              <span className="text-sm text-gray-600">
+              <span className="text-sm text-gray-600 dark:text-gray-400">
                 {Array.isArray(courseData.enrolledStudents)
                   ? courseData.enrolledStudents.length
                   : 0}{" "}
@@ -183,8 +201,8 @@ function CourseDetails() {
           </div>
 
           {/* Instructor Section */}
-          <div className="flex items-start gap-3 mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200 hover:bg-sky-50 hover:border-sky-200 transition-all duration-300">
-            <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
+          <div className="flex items-start gap-3 mb-6 p-4 bg-gray-50 dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-sky-50 dark:hover:bg-gray-700 hover:border-sky-200 dark:hover:border-gray-600 transition-all duration-300">
+            <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/40 rounded-full flex items-center justify-center">
               <img
                 src={assets.user_icon}
                 alt="instructor"
@@ -192,13 +210,13 @@ function CourseDetails() {
               />
             </div>
             <div className="flex-1">
-              <p className="text-sm text-gray-500">Instructor</p>
-              <p className="font-semibold text-gray-800 mb-2">
+              <p className="text-sm text-gray-500 dark:text-gray-400">Instructor</p>
+              <p className="font-semibold text-gray-800 dark:text-gray-100 mb-2">
                 {courseData.educator?.name ??
                   courseData.educator?.fullName ??
                   "Unknown Educator"}
               </p>
-              <p className="text-sm text-gray-600 leading-relaxed">
+              <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
                 Experienced software engineer and educator with 8+ years in
                 full-stack development, specializing in modern web technologies
                 and helping students build real-world applications.
@@ -207,10 +225,10 @@ function CourseDetails() {
           </div>
           <div className="pt-8">
             <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold text-gray-900">
+              <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">
                 Course Structure
               </h2>
-              <div className="flex items-center gap-4 text-sm text-gray-600">
+              <div className="flex items-center gap-4 text-sm text-gray-600 dark:text-gray-400">
                 <div className="flex items-center gap-1">
                   <svg
                     className="w-4 h-4"
@@ -238,26 +256,26 @@ function CourseDetails() {
               </div>
             </div>
 
-            <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+            <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
               {courseData.courseContent.map((chapter, index) => (
                 <div
                   key={index}
-                  className="border-b border-gray-100 last:border-b-0"
+                  className="border-b border-gray-100 dark:border-gray-700 last:border-b-0"
                 >
-                  <div className="p-4 hover:bg-sky-50 hover:border-sky-200 transition-all duration-300 ">
+                  <div className="p-4 hover:bg-sky-50 dark:hover:bg-gray-700 hover:border-sky-200 transition-all duration-300">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center">
-                          <span className="text-sm font-semibold text-blue-700">
+                        <div className="w-8 h-8 bg-blue-100 dark:bg-blue-900/40 rounded-lg flex items-center justify-center">
+                          <span className="text-sm font-semibold text-blue-700 dark:text-blue-400">
                             {index + 1}
                           </span>
                         </div>
                         <div>
-                          <h3 className="font-semibold text-gray-900 text-base">
+                          <h3 className="font-semibold text-gray-900 dark:text-gray-100 text-base">
                             {chapter.chapterTitle}
                           </h3>
                           <div className="flex items-center gap-4 mt-1">
-                            <div className="flex items-center gap-1 text-sm text-gray-600">
+                            <div className="flex items-center gap-1 text-sm text-gray-600 dark:text-gray-400">
                               <svg
                                 className="w-4 h-4"
                                 fill="currentColor"
@@ -277,7 +295,7 @@ function CourseDetails() {
                               </span>
                             </div>
 
-                            <div className="flex items-center gap-1 text-sm text-gray-600">
+                            <div className="flex items-center gap-1 text-sm text-gray-600 dark:text-gray-400">
                               <svg
                                 className="w-4 h-4"
                                 fill="currentColor"
@@ -300,7 +318,7 @@ function CourseDetails() {
                                 {chapter.chapterContent.map((lecture, i) => (
                                   <div
                                     key={i}
-                                    className="flex items-center gap-3 p-2 rounded-lg hover:bg-sky-50 transition-all duration-300 cursor-pointer"
+                                    className="flex items-center gap-3 p-2 rounded-lg hover:bg-sky-50 dark:hover:bg-gray-700 transition-all duration-300 cursor-pointer"
                                   >
                                     <div className="flex-shrink-0">
                                       <img
@@ -310,11 +328,11 @@ function CourseDetails() {
                                       />
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                      <p className="text-sm font-medium text-gray-900 truncate">
+                                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
                                         {lecture.lectureTitle}
                                       </p>
                                       <div className="flex items-center gap-2 mt-1">
-                                        <span className="text-xs text-gray-500">
+                                        <span className="text-xs text-gray-500 dark:text-gray-400">
                                           {humanizeDuration(
                                             lecture.lectureDuration * 60 * 1000,
                                             { units: ["h", "m", "s"] },
@@ -351,7 +369,7 @@ function CourseDetails() {
 
                       <button
                         onClick={() => toggleChapter(index)}
-                        className="p-2 text-gray-400 hover:text-gray-600 transition-all duration-200"
+                        className="p-2 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-all duration-200"
                       >
                         <svg
                           className={`w-5 h-5 transition-transform duration-200 cursor-pointer ${
@@ -378,11 +396,11 @@ function CourseDetails() {
             </div>
           </div>
           <div className="py-20 text-sm md:text-default">
-            <h3 className="text-xl font-semibold text-gray-800">
+            <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-100">
               Course Description
             </h3>
             <div
-              className="mt-3 bg-white/70 backdrop-blur-sm border border-gray-200 rounded-xl p-4 md:p-5 text-gray-700 leading-relaxed space-y-3 hover:bg-sky-50 hover:border-sky-200 transition-all duration-300  [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-gray-900 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:text-gray-900 [&_ul]:list-disc [&_ul]:pl-5 [&_li]:mt-1 [&_strong]:text-gray-900"
+              className="mt-3 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-gray-200 dark:border-gray-700 rounded-xl p-4 md:p-5 text-gray-700 dark:text-gray-300 leading-relaxed space-y-3 hover:bg-sky-50 dark:hover:bg-gray-800 hover:border-sky-200 dark:hover:border-gray-600 transition-all duration-300  [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-gray-900 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:text-gray-900 [&_ul]:list-disc [&_ul]:pl-5 [&_li]:mt-1 [&_strong]:text-gray-900"
               dangerouslySetInnerHTML={{
                 __html: DOMPurify.sanitize(courseData.courseDescription),
               }}
@@ -522,38 +540,47 @@ function CourseDetails() {
           </div>
 
           {/* Pricing Card */}
-          <div className="bg-white/70 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200 p-6 hover:bg-sky-50 hover:border-sky-200 transition-all duration-300">
+          <div className="bg-white/70 dark:bg-gray-800/80 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6 hover:bg-sky-50 dark:hover:bg-gray-800 hover:border-sky-200 dark:hover:border-gray-600 transition-all duration-300">
             <div className="text-center mb-6">
               <div className="flex items-center justify-center gap-2 mb-2">
-                <span className="text-3xl font-bold text-gray-900">
-                  $
-                  {(
-                    courseData.coursePrice -
-                    (courseData.discount * courseData.coursePrice) / 100
-                  ).toFixed(2)}
-                </span>
-                <span className="text-lg text-gray-500 line-through">
-                  ${courseData.coursePrice}
-                </span>
+                {isFreeCourse ? (
+                  <span className="text-3xl font-bold text-green-600">Free</span>
+                ) : (
+                  <>
+                    <span className="text-3xl font-bold text-gray-900 dark:text-gray-100">
+                      {formatPrice(
+                        courseData.coursePrice -
+                          (courseData.discount * courseData.coursePrice) / 100,
+                      )}
+                    </span>
+                    {courseData.discount > 0 && (
+                      <span className="text-lg text-gray-500 dark:text-gray-400 line-through">
+                        {formatPrice(courseData.coursePrice)}
+                      </span>
+                    )}
+                  </>
+                )}
               </div>
-              <p className="text-sm text-gray-600">
-                One-time payment • Lifetime access
+              <p className="text-sm text-gray-600 dark:text-gray-400">
+                {isFreeCourse
+                  ? "Free forever • Lifetime access"
+                  : "One-time payment • Lifetime access"}
               </p>
             </div>
 
             {/* Limited Time Offer */}
-            <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
+            <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900 rounded-lg p-4 mb-6">
               <div className="flex items-center gap-2 mb-2">
                 <img
                   src={assets.time_left_clock_icon}
                   alt="time left clock icon"
                   className="w-5 h-5"
                 />
-                <span className="text-sm font-semibold text-red-700">
+                <span className="text-sm font-semibold text-red-700 dark:text-red-400">
                   Limited Time Offer
                 </span>
               </div>
-              <p className="text-sm text-red-600">
+              <p className="text-sm text-red-600 dark:text-red-400">
                 <span className="font-medium">5 days</span> left at this price
               </p>
             </div>
@@ -561,9 +588,9 @@ function CourseDetails() {
             {/* Course Features */}
             <div className="space-y-3 mb-6">
               <div className="flex items-center gap-3">
-                <div className="w-5 h-5 bg-green-100 rounded-full flex items-center justify-center">
+                <div className="w-5 h-5 bg-green-100 dark:bg-green-900/40 rounded-full flex items-center justify-center">
                   <svg
-                    className="w-3 h-3 text-green-600"
+                    className="w-3 h-3 text-green-600 dark:text-green-400"
                     fill="currentColor"
                     viewBox="0 0 20 20"
                   >
@@ -574,7 +601,7 @@ function CourseDetails() {
                     />
                   </svg>
                 </div>
-                <span className="text-sm text-gray-700">
+                <span className="text-sm text-gray-700 dark:text-gray-300">
                   {calculateNoOfLectures(courseData)} video lectures
                 </span>
               </div>
@@ -637,12 +664,16 @@ function CourseDetails() {
               onClick={enrollCourse}
               className="cursor-pointer w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg transition-colors duration-200 shadow-md hover:shadow-lg"
             >
-              {isAlreadyEnrolled ? "Already Enrolled" : "Enroll Now"}
+              {isAlreadyEnrolled
+                ? "Already Enrolled"
+                : isFreeCourse
+                  ? "Enroll for Free"
+                  : "Enroll Now"}
             </button>
 
             {/* Money Back Guarantee */}
             <div className="text-center mt-4">
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
                 30-day money-back guarantee
               </p>
             </div>
